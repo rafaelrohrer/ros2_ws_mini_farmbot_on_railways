@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Start and control the Mini Farmbot remotely.">
+    <title>Mini Farmbot Control</title>
+    <script src="rosbridge_client.js"></script>
+    <style>
+        :root {
+            color-scheme: light;
+            --ink: #17221d;
+            --muted: #617068;
+            --surface: rgba(255, 255, 255, 0.858);
+            --line: #d8e1db;
+            --green: #176b4c;
+            --green-dark: #0f4e38;
+            --danger: #a23b32;
+            --danger-dark: #7f2c25;
+            --shadow: 0 24px 60px rgba(32, 64, 47, 0.14);
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            min-height: 100vh;
+            margin: 0;
+            display: grid;
+            place-items: center;
+            padding: clamp(12px, 6vw, 120px);
+            color: var(--ink);
+            font-family: Georgia, "Times New Roman", serif;
+            background: linear-gradient(135deg, #eef5ee 0%, #f7f4eb 52%, #e4efe9 100%);
+        }
+
+        main {
+            position: relative;
+            width: min(100%, 860px);
+            padding: clamp(24px, 6vw, 64px);
+            padding-bottom: clamp(96px, 12vw, 140px);
+            background: var(--surface);
+            border: 1px solid rgba(255, 255, 255, 0.833);
+            box-shadow: var(--shadow);
+        }
+
+        .brand-image {
+            position: absolute;
+            right: clamp(20px, 4vw, 48px);
+            bottom: clamp(20px, 4vw, 40px);
+            width: min(10%, 260px);
+            min-width: 64px;
+            height: auto;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: clamp(2.25rem, 7vw, 4.5rem);
+            line-height: 0.98;
+            font-weight: 400;
+        }
+
+        h2 {
+            margin: 0 0 14px;
+            font-size: 1.4rem;
+            font-weight: 400;
+        }
+
+        .description {
+            margin: 8px 0 24px;
+            color: var(--muted);
+            font: 1rem/1.6 Arial, sans-serif;
+        }
+
+        .status {
+            min-height: 26px;
+            margin: 0 0 18px;
+            font: 600 0.9rem/1.4 Arial, sans-serif;
+        }
+
+        .status.success { color: var(--green-dark); }
+        .status.error { color: var(--danger); }
+
+        section {
+            padding: 22px 0;
+            border-top: 1px solid var(--line);
+        }
+
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            align-items: end;
+        }
+
+        .readout {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 12px;
+            margin-bottom: 16px;
+            font: 0.9rem/1.4 Arial, sans-serif;
+        }
+
+        .readout div {
+            padding: 10px 12px;
+            border: 1px solid var(--line);
+            background: #fff;
+        }
+
+        .readout span {
+            display: block;
+            color: var(--muted);
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .readout strong { font-size: 1.15rem; }
+
+        .message {
+            margin: 0 0 16px;
+            color: var(--muted);
+            font: 0.9rem/1.4 Arial, sans-serif;
+        }
+
+        label {
+            display: grid;
+            gap: 6px;
+            font: 600 0.8rem Arial, sans-serif;
+            color: var(--muted);
+        }
+
+        input[type="number"] {
+            width: 120px;
+            min-height: 48px;
+            padding: 0 12px;
+            border: 1px solid var(--line);
+            border-radius: 3px;
+            color: var(--ink);
+            background: #fff;
+            font: 1rem Arial, sans-serif;
+        }
+
+        input:focus-visible { outline: 3px solid #9bc7ad; outline-offset: 1px; }
+
+        button {
+            min-height: 48px;
+            padding: 0 22px;
+            border: 1px solid transparent;
+            border-radius: 3px;
+            color: #fff;
+            background: var(--green);
+            cursor: pointer;
+            font: 700 0.9rem Arial, sans-serif;
+            transition: background 160ms ease, transform 160ms ease, opacity 160ms ease;
+        }
+
+        button:hover:not(:disabled) { background: var(--green-dark); transform: translateY(-1px); }
+        button:focus-visible { outline: 3px solid #9bc7ad; outline-offset: 3px; }
+        button:disabled { cursor: not-allowed; opacity: 0.5; }
+
+        button.secondary {
+            color: var(--ink);
+            background: transparent;
+            border-color: var(--line);
+        }
+
+        button.secondary:hover:not(:disabled) { color: var(--green-dark); background: #eef5ef; }
+
+        button.danger { background: var(--danger); }
+        button.danger:hover:not(:disabled) { background: var(--danger-dark); }
+
+        progress {
+            width: 100%;
+            height: 8px;
+            margin-top: 16px;
+            accent-color: var(--green);
+        }
+
+        .hint {
+            margin: 10px 0 0;
+            color: var(--muted);
+            font: 0.8rem/1.4 Arial, sans-serif;
+        }
+
+        [hidden] { display: none !important; }
+
+        @media (max-width: 480px) {
+            button, input[type="number"] { width: 100%; }
+            .controls label { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Mini Farmbot Control</h1>
+        <p class="description">This website allows you to start and manipulate the mini farmbot remotely.</p>
+        <p id="connection" class="status" role="status" aria-live="polite">Connecting to rosbridge...</p>
+
+        <section aria-labelledby="robotHeading">
+            <h2 id="robotHeading">Robot</h2>
+            <div class="readout">
+                <div><span>Motion</span><strong id="enabledText">–</strong></div>
+                <div><span>X</span><strong id="posX">–</strong></div>
+                <div><span>Y</span><strong id="posY">–</strong></div>
+                <div><span>Z</span><strong id="posZ">–</strong></div>
+            </div>
+            <p id="robotMessage" class="message" aria-live="polite"></p>
+            <div class="controls">
+                <button id="enableButton" type="button" disabled>Enable motion</button>
+                <button id="stopButton" class="danger" type="button" disabled>STOP</button>
+            </div>
+            <p class="hint">"Disable motion" blocks new movement commands. The motors stay powered.</p>
+        </section>
+
+        <section aria-labelledby="moveHeading">
+            <h2 id="moveHeading">Move to position</h2>
+            <form id="moveForm" class="controls">
+                <label>X [cm]<input id="targetX" type="number" step="0.1" value="0" required></label>
+                <label>Y [cm]<input id="targetY" type="number" step="0.1" value="0" required></label>
+                <label>Z [cm]<input id="targetZ" type="number" step="0.1" value="0" required></label>
+                <button id="moveButton" type="submit" disabled>Move</button>
+            </form>
+            <progress id="moveProgress" max="1" value="0" hidden></progress>
+            <p id="moveMessage" class="status" aria-live="polite"></p>
+            <p class="hint">Coordinates are the distance of each axis from the start position (where the robot stood when ROS was started).</p>
+        </section>
+
+        <img class="brand-image" src="icons/Logo-zhaw-2024.svg" alt="ZHAW Life Sciences und Facility Management Logo">
+    </main>
+
+    <script>
+        // rosbridge laeuft auf demselben Rechner, der diese Seite ausliefert (lokal oder im WLAN).
+        const rosbridgeUrl = `ws://${location.hostname || "localhost"}:9090`;
+        const ros = new RosbridgeClient(rosbridgeUrl);
+
+        const MOVE_ACTION = "/mini_farmbot/move_to";
+        const el = (id) => document.getElementById(id);
+        let robotState = null;
+        let activeGoalId = null;
+
+        function setText(id, text, type) {
+            const node = el(id);
+            node.textContent = text;
+            if (type !== undefined) node.className = `status ${type}`;
+        }
+
+        function formatCm(meters) {
+            return `${(meters * 100).toFixed(1)} cm`;
+        }
+
+        function updateButtons() {
+            const online = ros.connected && robotState !== null;
+            el("enableButton").disabled = !online;
+            el("enableButton").textContent = robotState && robotState.enabled ? "Disable motion" : "Enable motion";
+            el("enableButton").className = robotState && robotState.enabled ? "secondary" : "";
+            el("stopButton").disabled = !online;
+            el("moveButton").disabled = !online || !robotState.enabled || robotState.busy;
+        }
+
+        ros.on("open", () => {
+            setText("connection", "Connected to rosbridge.", "success");
+            updateButtons();
+        });
+
+        ros.on("close", () => {
+            robotState = null;
+            activeGoalId = null;
+            setText("connection", `No connection to rosbridge (${rosbridgeUrl}). Retrying...`, "error");
+            updateButtons();
+        });
+
+        ros.subscribe("/mini_farmbot/state", "mini_farmbot_interfaces/msg/FarmbotState", (state) => {
+            robotState = state;
+            el("enabledText").textContent = state.enabled ? (state.busy ? "Moving" : "Enabled") : "Disabled";
+            el("posX").textContent = formatCm(state.x);
+            el("posY").textContent = formatCm(state.y);
+            el("posZ").textContent = formatCm(state.z);
+            el("robotMessage").textContent = state.message;
+            updateButtons();
+        });
+
+        el("enableButton").addEventListener("click", async () => {
+            const enable = !(robotState && robotState.enabled);
+            el("enableButton").disabled = true;
+            try {
+                const response = await ros.callService("/mini_farmbot/enable", "std_srvs/srv/SetBool", { data: enable });
+                setText("connection", response.message, response.success ? "success" : "error");
+            } catch (error) {
+                setText("connection", error.message, "error");
+            }
+            updateButtons();
+        });
+
+        el("stopButton").addEventListener("click", async () => {
+            try {
+                if (activeGoalId) ros.cancelActionGoal(MOVE_ACTION, activeGoalId);
+                const response = await ros.callService("/mini_farmbot/stop", "std_srvs/srv/Trigger", {});
+                setText("moveMessage", response.message, "error");
+            } catch (error) {
+                setText("moveMessage", error.message, "error");
+            }
+        });
+
+        el("moveForm").addEventListener("submit", (event) => {
+            event.preventDefault();
+            const goal = {
+                x: Number(el("targetX").value) / 100,
+                y: Number(el("targetY").value) / 100,
+                z: Number(el("targetZ").value) / 100,
+                duration: 0
+            };
+            el("moveProgress").hidden = false;
+            el("moveProgress").value = 0;
+            setText("moveMessage", "Sending goal...", "");
+            try {
+                activeGoalId = ros.sendActionGoal(MOVE_ACTION, "mini_farmbot_interfaces/action/MoveTo", goal, {
+                    onFeedback: (feedback) => {
+                        el("moveProgress").value = feedback.progress;
+                        setText("moveMessage", `Moving... ${Math.round(feedback.progress * 100)} %`, "");
+                    },
+                    onResult: (result) => {
+                        activeGoalId = null;
+                        el("moveProgress").value = 1;
+                        setText("moveMessage", result.message, "success");
+                    },
+                    onError: (values) => {
+                        activeGoalId = null;
+                        el("moveProgress").hidden = true;
+                        const message = values && values.message ? values.message : String(values);
+                        setText("moveMessage", message, "error");
+                    }
+                });
+            } catch (error) {
+                el("moveProgress").hidden = true;
+                setText("moveMessage", error.message, "error");
+            }
+        });
+    </script>
+</body>
+</html>

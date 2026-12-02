@@ -3,25 +3,31 @@
 
 #include <Arduino.h>
 
+// Verdrahtung Arduino UNO -> DM542 (je ein Treiber pro Motor).
+// PUL+ = STEP, DIR+ = DIR; PUL- und DIR- aller Treiber an GND des Arduino. ENA ist nicht beschaltet
+// (Treiber dauerhaft aktiv). Endschalter sind keine vorhanden.
+// D0/D1 sind die USB-Verbindung zu ROS und duerfen nicht belegt werden.
 namespace mini_farmbot_pins
 {
 
-constexpr uint8_t X_STEP = 2;
-constexpr uint8_t X_DIRECTION = 5;
-constexpr uint8_t X_LIMIT = 9;
+// X-Achse: zwei Motoren, die sich wie eine Achse bewegen
+constexpr uint8_t X1_STEP = 2;
+constexpr uint8_t X1_DIRECTION = 3;
+constexpr uint8_t X2_STEP = 4;
+constexpr uint8_t X2_DIRECTION = 5;
 
-constexpr uint8_t Y_STEP = 3;
-constexpr uint8_t Y_DIRECTION = 6;
-constexpr uint8_t Y_LIMIT = 10;
+constexpr uint8_t Y_STEP = 6;
+constexpr uint8_t Y_DIRECTION = 7;
 
-constexpr uint8_t Z_STEP = 4;
-constexpr uint8_t Z_DIRECTION = 7;
-constexpr uint8_t Z_LIMIT = 11;
+constexpr uint8_t Z_STEP = 8;
+constexpr uint8_t Z_DIRECTION = 9;
 
-constexpr uint8_t DRIVER_ENABLE = 8;
-constexpr bool LIMIT_SWITCH_ACTIVE_LOW = true;
-constexpr bool DRIVER_ENABLE_ACTIVE_LOW = true;
-constexpr bool REQUIRE_HOMING_BEFORE_MOVE = false;
+// X2 ist spiegelverkehrt zu X1 montiert und muss fuer dieselbe Fahrtrichtung andersherum drehen.
+// Fahren X1 und X2 beim ersten Test gegeneinander, diesen Wert umschalten.
+constexpr bool X2_DIRECTION_INVERTED = true;
+
+// Laenge des STEP-Pulses. Der DM542 verlangt laut Handbuch mindestens ca. 2 us; 5 us gibt Reserve.
+constexpr unsigned int STEP_PULSE_WIDTH_US = 5;
 
 }  // namespace mini_farmbot_pins
 

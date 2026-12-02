@@ -6,95 +6,58 @@
 #include "command_protocol.hpp"
 #include "pin_config.hpp"
 
+// Serielles Protokoll zum ROS-2-Hardware-Plugin (eine Zeile pro Befehl, Abschluss mit '\n'):
+//   PING                            -> PONG
+//   STATUS                          -> STATE <x> <y> <z> <MOVING|IDLE>
+//   STOP                            -> ACK STOP (alle Motoren bremsen ab)
+//   MOVE <x> <y> <z> <speed> [id]   -> ACK MOVE <id>, nach Ankunft DONE MOVE <id>
+// Positionen in Schritten, Geschwindigkeit in Schritten pro Sekunde.
+//
+// Nullpunkt: Es gibt keine Endschalter. Die Position beim Start gilt als 0. Der UNO startet neu,
+// sobald ROS den seriellen Port oeffnet; der Roboter muss deshalb vor dem Start von ROS in seiner
+// Nullposition stehen.
 namespace
 {
-enum class AxisState : uint8_t
-{
-  IDLE,
-  HOMING_SEEK,
-  HOMING_BACKOFF,
-  ERROR
-};
+using namespace mini_farmbot_pins;
 
-struct Axis
-{
-  const char * name;
-  AccelStepper * motor;
-  uint8_t limit_pin;
-  int homing_direction;
-  AxisState state;
-  bool homed;
-};
+AccelStepper x1_motor(AccelStepper::DRIVER, X1_STEP, X1_DIRECTION);
+AccelStepper x2_motor(AccelStepper::DRIVER, X2_STEP, X2_DIRECTION);
+AccelStepper y_motor(AccelStepper::DRIVER, Y_STEP, Y_DIRECTION);
+AccelStepper z_motor(AccelStepper::DRIVER, Z_STEP, Z_DIRECTION);
 
-AccelStepper x_motor(
-  AccelStepper::DRIVER, mini_farmbot_pins::X_STEP, mini_farmbot_pins::X_DIRECTION);
-AccelStepper y_motor(
-  AccelStepper::DRIVER, mini_farmbot_pins::Y_STEP, mini_farmbot_pins::Y_DIRECTION);
-AccelStepper z_motor(
-  AccelStepper::DRIVER, mini_farmbot_pins::Z_STEP, mini_farmbot_pins::Z_DIRECTION);
-
-Axis axes[] = {
-  {"X", &x_motor, mini_farmbot_pins::X_LIMIT, -1, AxisState::IDLE, false},
-  {"Y", &y_motor, mini_farmbot_pins::Y_LIMIT, -1, AxisState::IDLE, false},
-  {"Z", &z_motor, mini_farmbot_pins::Z_LIMIT, -1, AxisState::IDLE, false},
-};
-constexpr uint8_t AXIS_COUNT = sizeof(axes) / sizeof(axes[0]);
+// Alle Motoren. X2 ist Folger von X1: Er erhaelt immer dieselben Befehle wie X1 und laeuft
+// dadurch schrittsynchron; die gespiegelte Montage gleicht setPinsInverted() in setup() aus.
+AccelStepper * const motors[] = {&x1_motor, &x2_motor, &y_motor, &z_motor};
+constexpr uint8_t MOTOR_COUNT = sizeof(motors) / sizeof(motors[0]);
+constexpr uint8_t AXIS_COUNT = 3;  // X, Y, Z im Protokoll
 
 char command_line[mini_farmbot_protocol::MAX_LINE_LENGTH];
 unsigned int command_length = 0;
 unsigned long last_status_time = 0;
 long active_command_id = 0;
 bool move_active = false;
-bool homing_active = false;
-bool fault_active = false;
 bool was_busy = false;
 
-bool limit_is_active(const Axis & axis)
+bool motors_busy()
 {
-  const int value = digitalRead(axis.limit_pin);
-  return mini_farmbot_pins::LIMIT_SWITCH_ACTIVE_LOW ? value == LOW : value == HIGH;
-}
-
-bool any_axis_busy()
-{
-  for (uint8_t index = 0; index < AXIS_COUNT; ++index) {
-    if (axes[index].state != AxisState::IDLE || axes[index].motor->distanceToGo() != 0) {
+  for (uint8_t index = 0; index < MOTOR_COUNT; ++index) {
+    if (motors[index]->distanceToGo() != 0) {
       return true;
     }
   }
   return false;
 }
 
-bool all_axes_homed()
-{
-  for (uint8_t index = 0; index < AXIS_COUNT; ++index) {
-    if (!axes[index].homed) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool controller_busy()
-{
-  return homing_active || any_axis_busy();
-}
-
 const char * current_state_name()
 {
-  if (fault_active) {
-    return "ERROR";
-  }
-  if (homing_active) {
-    return "HOMING";
-  }
-  return any_axis_busy() ? "MOVING" : "IDLE";
+  return motors_busy() ? "MOVING" : "IDLE";
 }
 
 void print_positions(const char * state)
 {
+  // X wird ueber X1 gemeldet; X2 hat durch die Kopplung dieselbe Schrittzahl.
   Serial.print("STATE ");
-  Serial.print(x_motor.currentPosition());
+  Serial.print(x1_motor.currentPosition());
   Serial.print(' ');
   Serial.print(y_motor.currentPosition());
   Serial.print(' ');
@@ -103,70 +66,16 @@ void print_positions(const char * state)
   Serial.println(state);
 }
 
-void stop_all_axes()
+void stop_all_motors()
 {
-  for (uint8_t index = 0; index < AXIS_COUNT; ++index) {
-    axes[index].motor->stop();
-    axes[index].state = AxisState::IDLE;
+  for (uint8_t index = 0; index < MOTOR_COUNT; ++index) {
+    motors[index]->stop();
   }
   move_active = false;
-  homing_active = false;
-}
-
-void begin_homing(Axis & axis)
-{
-  axis.homed = false;
-  axis.state = AxisState::HOMING_SEEK;
-  axis.motor->setMaxSpeed(mini_farmbot_protocol::HOMING_SPEED_STEPS_PER_SECOND);
-  axis.motor->setAcceleration(
-    mini_farmbot_protocol::DEFAULT_ACCELERATION_STEPS_PER_SECOND_SQUARED);
-
-  if (limit_is_active(axis)) {
-    axis.motor->setCurrentPosition(0);
-    axis.motor->moveTo(-axis.homing_direction * mini_farmbot_protocol::HOMING_BACKOFF_STEPS);
-    axis.state = AxisState::HOMING_BACKOFF;
-  } else {
-    axis.motor->moveTo(axis.motor->currentPosition() +
-      axis.homing_direction * mini_farmbot_protocol::HOMING_TRAVEL_STEPS);
-  }
-}
-
-void handle_home(const char * axis_name)
-{
-  if (any_axis_busy()) {
-    Serial.println("ERROR BUSY");
-    return;
-  }
-
-  bool found_axis = false;
-  for (uint8_t index = 0; index < AXIS_COUNT; ++index) {
-    if (strcmp(axis_name, "ALL") == 0 || strcmp(axis_name, axes[index].name) == 0) {
-      begin_homing(axes[index]);
-      found_axis = true;
-    }
-  }
-
-  if (!found_axis) {
-    Serial.println("ERROR INVALID_AXIS");
-    return;
-  }
-
-  homing_active = true;
-  fault_active = false;
-  Serial.println("ACK HOME");
 }
 
 void handle_move(char * first_token)
 {
-  if (homing_active || fault_active) {
-    Serial.println("ERROR BUSY");
-    return;
-  }
-  if (mini_farmbot_pins::REQUIRE_HOMING_BEFORE_MOVE && !all_axes_homed()) {
-    Serial.println("ERROR NOT_HOMED");
-    return;
-  }
-
   long targets[AXIS_COUNT];
   char * token = first_token;
   for (uint8_t index = 0; index < AXIS_COUNT; ++index) {
@@ -178,26 +87,29 @@ void handle_move(char * first_token)
     token = strtok(nullptr, " ");
   }
 
-  token = strtok(nullptr, " ");
   if (token == nullptr) {
     Serial.println("ERROR INVALID_MOVE");
     return;
   }
-  const float speed = atof(token);
+  float speed = atof(token);
   if (speed <= 0.0F) {
     Serial.println("ERROR INVALID_SPEED");
     return;
+  }
+  if (speed > mini_farmbot_protocol::MAX_SPEED_STEPS_PER_SECOND) {
+    speed = mini_farmbot_protocol::MAX_SPEED_STEPS_PER_SECOND;
   }
 
   token = strtok(nullptr, " ");
   active_command_id = token == nullptr ? 0 : atol(token);
 
-  for (uint8_t index = 0; index < AXIS_COUNT; ++index) {
-    axes[index].motor->setMaxSpeed(speed);
-    axes[index].motor->setAcceleration(
-      mini_farmbot_protocol::DEFAULT_ACCELERATION_STEPS_PER_SECOND_SQUARED);
-    axes[index].motor->moveTo(targets[index]);
+  for (uint8_t index = 0; index < MOTOR_COUNT; ++index) {
+    motors[index]->setMaxSpeed(speed);
   }
+  x1_motor.moveTo(targets[0]);
+  x2_motor.moveTo(targets[0]);
+  y_motor.moveTo(targets[1]);
+  z_motor.moveTo(targets[2]);
 
   move_active = true;
   Serial.print("ACK MOVE ");
@@ -216,11 +128,8 @@ void handle_command(char * command)
   } else if (strcmp(operation, "STATUS") == 0) {
     print_positions(current_state_name());
   } else if (strcmp(operation, "STOP") == 0) {
-    stop_all_axes();
+    stop_all_motors();
     Serial.println("ACK STOP");
-  } else if (strcmp(operation, "HOME") == 0) {
-    const char * axis_name = strtok(nullptr, " ");
-    handle_home(axis_name == nullptr ? "ALL" : axis_name);
   } else if (strcmp(operation, "MOVE") == 0) {
     handle_move(strtok(nullptr, " "));
   } else {
@@ -250,66 +159,25 @@ void read_serial_commands()
   }
 }
 
-void run_homing()
-{
-  for (uint8_t index = 0; index < AXIS_COUNT; ++index) {
-    Axis & axis = axes[index];
-    if (axis.state == AxisState::HOMING_SEEK) {
-      if (limit_is_active(axis)) {
-        axis.motor->stop();
-        axis.motor->setCurrentPosition(0);
-        axis.motor->moveTo(-axis.homing_direction * mini_farmbot_protocol::HOMING_BACKOFF_STEPS);
-        axis.state = AxisState::HOMING_BACKOFF;
-      } else if (axis.motor->distanceToGo() == 0) {
-        axis.state = AxisState::ERROR;
-        fault_active = true;
-        Serial.print("ERROR HOMING_TIMEOUT_");
-        Serial.println(axis.name);
-      }
-    } else if (axis.state == AxisState::HOMING_BACKOFF && axis.motor->distanceToGo() == 0) {
-      axis.motor->setCurrentPosition(0);
-      axis.homed = true;
-      axis.state = AxisState::IDLE;
-    }
-  }
-
-  if (homing_active && !any_axis_busy()) {
-    homing_active = false;
-    if (!fault_active) {
-      Serial.println("DONE HOME");
-    }
-  }
-}
-
 void run_motors()
 {
-  for (uint8_t index = 0; index < AXIS_COUNT; ++index) {
-    Axis & axis = axes[index];
-    if (axis.state == AxisState::IDLE && !homing_active && limit_is_active(axis) &&
-      axis.motor->distanceToGo() < 0)
-    {
-      axis.motor->stop();
-      axis.state = AxisState::ERROR;
-      fault_active = true;
-      Serial.print("ERROR LIMIT_");
-      Serial.println(axis.name);
-    }
-    axis.motor->run();
+  for (uint8_t index = 0; index < MOTOR_COUNT; ++index) {
+    motors[index]->run();
   }
 
-  if (move_active && !any_axis_busy()) {
+  if (move_active && !motors_busy()) {
     move_active = false;
     Serial.print("DONE MOVE ");
     Serial.println(active_command_id);
   }
 }
 
-// Meldet die Position periodisch, solange sich etwas bewegt (Fahrt, Homing, Abbremsen nach STOP),
+// Meldet die Position periodisch, solange sich etwas bewegt (auch beim Abbremsen nach STOP),
 // und genau einmal beim Stillstand. Ohne diese letzte Meldung bliebe in ROS die Position der
 // letzten periodischen Meldung stehen, also bis zu STATUS_INTERVAL_MS vor dem tatsaechlichen Ziel.
 void publish_status()
 {
-  const bool busy = controller_busy();
+  const bool busy = motors_busy();
   if (busy) {
     const unsigned long now = millis();
     if (now - last_status_time >= mini_farmbot_protocol::STATUS_INTERVAL_MS) {
@@ -325,16 +193,13 @@ void publish_status()
 
 void setup()
 {
-  pinMode(mini_farmbot_pins::DRIVER_ENABLE, OUTPUT);
-  digitalWrite(
-    mini_farmbot_pins::DRIVER_ENABLE,
-    mini_farmbot_pins::DRIVER_ENABLE_ACTIVE_LOW ? LOW : HIGH);
-
-  for (uint8_t index = 0; index < AXIS_COUNT; ++index) {
-    pinMode(axes[index].limit_pin, INPUT_PULLUP);
-    axes[index].motor->setAcceleration(
+  for (uint8_t index = 0; index < MOTOR_COUNT; ++index) {
+    motors[index]->setMinPulseWidth(STEP_PULSE_WIDTH_US);
+    motors[index]->setAcceleration(
       mini_farmbot_protocol::DEFAULT_ACCELERATION_STEPS_PER_SECOND_SQUARED);
   }
+  // Richtung von X2 umkehren (gespiegelte Montage); STEP und ENA bleiben unveraendert.
+  x2_motor.setPinsInverted(X2_DIRECTION_INVERTED, false, false);
 
   Serial.begin(mini_farmbot_protocol::SERIAL_BAUD_RATE);
   Serial.println("READY 1");
@@ -343,7 +208,6 @@ void setup()
 void loop()
 {
   read_serial_commands();
-  run_homing();
   run_motors();
   publish_status();
 }

@@ -3,7 +3,7 @@
 <package format="3">
   <name>mini_farmbot_hardware</name>
   <version>0.0.1</version>
-  <description>ros2_control hardware interface for the Mini Farmbot Arduino Mega controller.</description>
+  <description>ros2_control hardware interface for the Mini Farmbot Arduino UNO controller with DM542 stepper drivers.</description>
   <maintainer email="rohreraf@students.zhaw.ch">rafaelrohrer</maintainer>
   <license>TODO: License declaration</license>
 

@@ -21,10 +21,22 @@
                         <!-- Einzige Quelle für die Hardware-Parameter: das Plugin liest nur diese <param>-Einträge. -->
                         <param name="device">${device}</param>
                         <param name="baud_rate">115200</param>
-                        <param name="x_steps_per_meter">60000.0</param>
-                        <param name="y_steps_per_meter">60000.0</param>
-                        <param name="z_steps_per_meter">80000.0</param>
-                        <param name="max_speed_steps_per_second">1000.0</param>
+                        <!-- Schritte pro Meter = Mikroschritte pro Motorumdrehung / Weg pro Motorumdrehung.
+                             Alle DM542 auf 1600 Mikroschritte (SW5-SW8 = OFF OFF ON ON).
+                             X: Riemen-Untersetzung 0,7 cm -> 1,25 cm (Faktor 0,56), Rollradius Rad 3,75 cm
+                                1600 / (0,56 * 2*pi * 0,0375 m) = 12126.1
+                                Theoretischer Wert: nach Einbau mit Massstab kalibrieren (Radschlupf).
+                             Y: Radius Riemenscheibe 1,25 cm (Wirkradius; genauer: Zaehnezahl * Teilung)
+                                1600 / (2*pi * 0,0125 m) = 20371.8
+                             Z: dreigaengige Spindel, 6 mm Weg pro Umdrehung
+                                1600 / 0,006 m = 266666.7 -->
+                        <param name="x_steps_per_meter">12126.1</param>
+                        <param name="y_steps_per_meter">20371.8</param>
+                        <param name="z_steps_per_meter">266666.7</param>
+                        <!-- Obergrenze pro MOVE an die Firmware (diese begrenzt zusaetzlich auf 1500).
+                             Etwas ueber der Reisegeschwindigkeit des S-Kurven-Profils (step_rate = 1000
+                             in task_server.yaml), damit der Motor Verzoegerungen aufholen kann. -->
+                        <param name="max_speed_steps_per_second">1200.0</param>
                     </xacro:if>
                     <xacro:unless value="${sim_mode}">
                         <xacro:unless value="${use_arduino_hardware}">

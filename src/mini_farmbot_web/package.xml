@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>mini_farmbot_web</name>
+  <version>0.1.0</version>
+  <description>Web page and launch file to control the Mini Farmbot from a browser via rosbridge.</description>
+  <maintainer email="rohreraf@students.zhaw.ch">rafaelrohrer</maintainer>
+  <license>TODO: License declaration</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rosbridge_server</exec_depend>
+  <exec_depend>mini_farmbot_tasks</exec_depend>
+  <exec_depend>mini_farmbot_interfaces</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

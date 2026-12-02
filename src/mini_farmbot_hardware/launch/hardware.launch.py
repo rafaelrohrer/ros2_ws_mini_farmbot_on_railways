@@ -45,10 +45,8 @@ def generate_launch_description():
             executable='ros2_control_node',
             parameters=[
                 {'robot_description': robot_description},
+                # controllers.yaml setzt kein use_sim_time -> echte Uhr (Standard false).
                 controllers_file,
-                # Muss nach controllers_file stehen: Der echte Roboter hat keine Simulationsuhr,
-                # deshalb wird use_sim_time aus der (auch für Gazebo genutzten) YAML überschrieben.
-                {'use_sim_time': False},
             ],
             remappings=[('robot_description', '/robot_description')],
             output='screen',

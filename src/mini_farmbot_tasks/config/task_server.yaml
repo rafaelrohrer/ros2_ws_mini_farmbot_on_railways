@@ -1,0 +1,25 @@
+mini_farmbot_task_server:
+  ros__parameters:
+    controller_name: joint_trajectory_controller
+    controller_manager: /controller_manager
+    joint_names: [x_joint, y_joint, z_joint]
+
+    # Verfahrgrenzen ab Startposition [m] in der Reihenfolge X, Y, Z.
+    # PLATZHALTER: an die echte Maschine anpassen. Ziele ausserhalb werden abgelehnt,
+    # weil es keine Endschalter gibt.
+    lower_limits: [0.0, 0.0, 0.0]
+    upper_limits: [0.5, 0.4, 0.1]
+
+    # S-Kurven-Profil: weich anfahren -> konstant -> weich bremsen.
+    # Schritte pro Meter je Achse (X, Y, Z). MUSS mit ros2_control.xacro uebereinstimmen.
+    steps_per_meter: [12126.1, 20371.8, 266666.7]
+    # Schrittrate [Schritte/s] der fuehrenden Achse (die mit den meisten Schritten) im konstanten
+    # Teil. Die anderen Achsen fahren proportional langsamer und kommen gleichzeitig an.
+    step_rate: 1000.0
+    # Dauer einer Rampe [s] (Anfahren bzw. Bremsen). Kleiner = schneller, aber ruckhafter.
+    ramp_time: 0.3
+    # Abstand der Stuetzpunkte [s], die an den Controller geschickt werden
+    sample_period: 0.05
+
+    state_publish_rate: 5.0
+    controller_poll_period: 1.0
