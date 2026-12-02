@@ -72,6 +72,17 @@ def generate_launch_description():
         condition=IfCondition(use_gazebo),
     )
 
+    # Uhr-Bruecke: Gazebo veroeffentlicht seine Simulationszeit nur intern (Gazebo-Transport).
+    # Ohne diese Bruecke gibt es kein ROS-Topic /clock, und alle Nodes mit use_sim_time
+    # (robot_state_publisher, RViz) bleiben bei Zeit 0 stehen. "[" = nur Gazebo -> ROS.
+    clock_bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        arguments=['/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock'],
+        output='screen',
+        condition=IfCondition(use_gazebo),
+    )
+
     spawn_entity = TimerAction(
         period=5.0,
         actions=[
@@ -169,6 +180,7 @@ def generate_launch_description():
         ),
         robot_state_publisher,
         gazebo,
+        clock_bridge,
         spawn_entity,
         spawn_joint_state_broadcaster,
         spawn_joint_trajectory_controller,
