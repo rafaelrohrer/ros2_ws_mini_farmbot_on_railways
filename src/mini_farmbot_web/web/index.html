@@ -229,8 +229,13 @@
     </main>
 
     <script>
-        // rosbridge laeuft auf demselben Rechner, der diese Seite ausliefert (lokal oder im WLAN).
-        const rosbridgeUrl = `ws://${location.hostname || "localhost"}:9090`;
+        // rosbridge laeuft auf demselben Rechner, der diese Seite ausliefert.
+        // - https (z.B. ueber "tailscale serve"): verschluesselt ueber denselben Host, Pfad /rosbridge.
+        //   Eine https-Seite darf sich nicht unverschluesselt per ws:// verbinden (mixed content).
+        // - http (lokal oder im WLAN): direkt auf den rosbridge-Port 9090.
+        const rosbridgeUrl = location.protocol === "https:"
+            ? `wss://${location.host}/rosbridge`
+            : `ws://${location.hostname || "localhost"}:9090`;
         const ros = new RosbridgeClient(rosbridgeUrl);
 
         const MOVE_ACTION = "/mini_farmbot/move_to";

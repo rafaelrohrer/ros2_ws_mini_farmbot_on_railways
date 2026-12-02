@@ -17,7 +17,6 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchD
 from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -27,25 +26,29 @@ def generate_launch_description():
     rosbridge_launch = os.path.join(
         get_package_share_directory('rosbridge_server'), 'launch', 'rosbridge_websocket_launch.xml')
 
-    use_sim_time = LaunchConfiguration('use_sim_time')
-
+    # Kein use_sim_time: Der Aufgaben-Node arbeitet mit Echtzeit (Anzeige, Statusabfrage) und
+    # relativen Trajektorienzeiten. Gleicher Aufruf fuer Simulation und Hardware.
     return LaunchDescription([
         DeclareLaunchArgument('rosbridge_port', default_value='9090',
                               description='WebSocket-Port von rosbridge (fest in der Webseite: 9090)'),
         DeclareLaunchArgument('http_port', default_value='8000',
                               description='Port, unter dem die Webseite erreichbar ist'),
-        DeclareLaunchArgument('use_sim_time', default_value='false',
-                              description='true, wenn der Roboter in Gazebo simuliert wird'),
 
         IncludeLaunchDescription(
             AnyLaunchDescriptionSource(rosbridge_launch),
-            launch_arguments={'port': LaunchConfiguration('rosbridge_port')}.items(),
+            launch_arguments={
+                'port': LaunchConfiguration('rosbridge_port'),
+                # Ohne eigene Threads arbeitet rosbridge Action-Ziele und Service-Aufrufe
+                # nacheinander ab: Waehrend einer Fahrt kaeme z.B. STOP erst nach deren Ende an.
+                'send_action_goals_in_new_thread': 'true',
+                'call_services_in_new_thread': 'true',
+            }.items(),
         ),
         Node(
             package='mini_farmbot_tasks',
             executable='task_server',
             name='mini_farmbot_task_server',
-            parameters=[task_config, {'use_sim_time': ParameterValue(use_sim_time, value_type=bool)}],
+            parameters=[task_config],
             output='screen',
         ),
         ExecuteProcess(

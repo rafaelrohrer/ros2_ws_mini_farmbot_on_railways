@@ -25,6 +25,7 @@ from control_msgs.action import FollowJointTrajectory
 from controller_manager_msgs.srv import ListControllers, SwitchController
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.clock import Clock, ClockType
 from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -106,10 +107,15 @@ class TaskServer(Node):
             cancel_callback=lambda _goal: CancelResponse.ACCEPT,
             callback_group=group)
 
+        # Timer bewusst mit Echtzeit (STEADY_TIME), nicht mit ROS-Zeit: Bei use_sim_time ohne
+        # /clock-Publisher stuende die ROS-Zeit still, die Timer wuerden nie ausloesen und die
+        # Webseite erhielte keinen Zustand. Anzeige und Statusabfrage brauchen keine Simulationszeit.
+        wall_clock = Clock(clock_type=ClockType.STEADY_TIME)
         rate = float(self.get_parameter('state_publish_rate').value)
-        self.create_timer(1.0 / rate if rate > 0.0 else 0.2, self._publish_state, callback_group=group)
+        self.create_timer(1.0 / rate if rate > 0.0 else 0.2, self._publish_state,
+                          callback_group=group, clock=wall_clock)
         self.create_timer(float(self.get_parameter('controller_poll_period').value),
-                          self._poll_controller_state, callback_group=group)
+                          self._poll_controller_state, callback_group=group, clock=wall_clock)
 
         self.get_logger().info(
             f'Bereit. Grenzen [m]: unten {self._lower}, oben {self._upper}')
