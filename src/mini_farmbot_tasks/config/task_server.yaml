@@ -4,11 +4,14 @@ mini_farmbot_task_server:
     controller_manager: /controller_manager
     joint_names: [x_joint, y_joint, z_joint]
 
-    # Verfahrgrenzen ab Startposition [m] in der Reihenfolge X, Y, Z.
-    # PLATZHALTER: an die echte Maschine anpassen. Ziele ausserhalb werden abgelehnt,
-    # weil es keine Endschalter gibt.
-    lower_limits: [0.0, 0.0, 0.0]
-    upper_limits: [0.5, 0.4, 0.1]
+    # Verfahrgrenzen [m] in der Reihenfolge X, Y, Z. Ziele ausserhalb werden abgelehnt.
+    #   X: ab Startposition (keine Endschalter)       -> PLATZHALTER, an die Schienen anpassen
+    #   Y: ab linkem Endschalter, positiv = rechts    -> Schalterabstand 27 cm, 1 cm Sicherheit
+    #   Z: ab oberem Endschalter, positiv = oben      -> Schalterabstand 20 cm, 1 cm Sicherheit
+    #      (nach unten fahren = negative Werte)
+    # Bei Aenderung der Schalterabstaende in der Firmware (command_protocol.hpp) mit anpassen.
+    lower_limits: [0.0, 0.0, -0.19]
+    upper_limits: [0.5, 0.26, 0.0]
 
     # S-Kurven-Profil: weich anfahren -> konstant -> weich bremsen.
     # Schritte pro Meter je Achse (X, Y, Z). MUSS mit ros2_control.xacro uebereinstimmen.

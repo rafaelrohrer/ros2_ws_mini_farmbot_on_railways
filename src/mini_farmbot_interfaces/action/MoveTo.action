@@ -1,6 +1,8 @@
 # Faehrt den Endeffektor an eine Zielposition.
-# Koordinaten = Weg jeder Achse ab der Startposition in Metern. Die Startposition ist der Nullpunkt:
-# Es gibt keine Endschalter, die Firmware zaehlt ab der Position beim Start von ROS.
+# Koordinaten in Metern:
+#   X: ab der Position beim Start von ROS (Raeder, keine Endschalter)
+#   Y: ab dem linken Endschalter (Kalibrierung beim Start), positiv = nach rechts
+#   Z: ab dem oberen Endschalter (Kalibrierung beim Start), positiv = nach oben -> unten = negativ
 
 # --- Ziel ---
 float64 x

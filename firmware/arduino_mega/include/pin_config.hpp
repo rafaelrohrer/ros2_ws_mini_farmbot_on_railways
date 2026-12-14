@@ -5,12 +5,11 @@
 
 // Verdrahtung Arduino UNO -> DM542 (je ein Treiber pro Motor).
 // PUL+ = STEP, DIR+ = DIR; PUL- und DIR- aller Treiber an GND des Arduino. ENA ist nicht beschaltet
-// (Treiber dauerhaft aktiv). Endschalter sind keine vorhanden.
-// D0/D1 sind die USB-Verbindung zu ROS und duerfen nicht belegt werden.
+// (Treiber dauerhaft aktiv). D0/D1 sind die USB-Verbindung zu ROS und duerfen nicht belegt werden.
 namespace mini_farmbot_pins
 {
 
-// X-Achse: zwei Motoren, die sich wie eine Achse bewegen
+// X-Achse: zwei Motoren, die sich wie eine Achse bewegen (kein Endschalter, Raeder)
 constexpr uint8_t X1_STEP = 2;
 constexpr uint8_t X1_DIRECTION = 3;
 constexpr uint8_t X2_STEP = 4;
@@ -22,9 +21,23 @@ constexpr uint8_t Y_DIRECTION = 7;
 constexpr uint8_t Z_STEP = 8;
 constexpr uint8_t Z_DIRECTION = 9;
 
-// X2 ist spiegelverkehrt zu X1 montiert und muss fuer dieselbe Fahrtrichtung andersherum drehen.
-// Fahren X1 und X2 beim ersten Test gegeneinander, diesen Wert umschalten.
-constexpr bool X2_DIRECTION_INVERTED = true;
+// Endschalter (Oeffner / NC): COM -> GND, NC -> Pin, NO bleibt frei.
+// Der Pin nutzt den internen Pull-up: Ruhe = Kontakt geschlossen = LOW;
+// betaetigt ODER Kabelbruch = HIGH = gilt als ausgeloest (fehlersicher).
+constexpr uint8_t Y_LEFT_LIMIT = 10;    // Referenz: Nullpunkt Y (Kalibrierung faehrt nach links)
+constexpr uint8_t Y_RIGHT_LIMIT = 11;   // Sicherheit: Gegenseite Y
+constexpr uint8_t Z_TOP_LIMIT = 12;     // Referenz: Nullpunkt Z (Kalibrierung faehrt nach oben)
+constexpr uint8_t Z_BOTTOM_LIMIT = 13;  // Sicherheit: Gegenseite Z. D13 traegt auch die Onboard-LED
+                                        // (beim UNO R3 gepuffert, stoert nicht; LED zeigt den
+                                        // Schalterzustand). Bei Problemen auf A0 ausweichen.
+constexpr bool LIMIT_ACTIVE_HIGH = true;
+
+// Drehrichtung: Positive Schritte muessen der positiven Achse im Robotermodell (URDF) entsprechen,
+// damit Simulation und Hardware gleich fahren. Y: positiv = nach rechts, Z: positiv = nach oben.
+// Faehrt eine Achse beim ersten Test falsch herum, hier umschalten.
+constexpr bool X2_DIRECTION_INVERTED = true;  // X2 ist spiegelverkehrt zu X1 montiert
+constexpr bool Y_DIRECTION_INVERTED = false;
+constexpr bool Z_DIRECTION_INVERTED = false;
 
 // Laenge des STEP-Pulses. Der DM542 verlangt laut Handbuch mindestens ca. 2 us; 5 us gibt Reserve.
 constexpr unsigned int STEP_PULSE_WIDTH_US = 5;

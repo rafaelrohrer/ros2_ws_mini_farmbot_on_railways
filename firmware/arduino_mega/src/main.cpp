@@ -8,18 +8,63 @@
 
 // Serielles Protokoll zum ROS-2-Hardware-Plugin (eine Zeile pro Befehl, Abschluss mit '\n'):
 //   PING                            -> PONG
-//   STATUS                          -> STATE <x> <y> <z> <MOVING|IDLE>
+//   STATUS                          -> STATE <x> <y> <z> <HOMING|MOVING|IDLE|ERROR>
 //   STOP                            -> ACK STOP (alle Motoren bremsen ab)
 //   MOVE <x> <y> <z> <speed> [id]   -> ACK MOVE <id>, nach Ankunft DONE MOVE <id>
+//   HOME                            -> ACK HOME, Kalibrierung von Z und Y, danach READY <version>
+//   LIMITS                          -> LIMITS YL=<0|1> YR=<0|1> ZT=<0|1> ZB=<0|1>  (1 = ausgeloest)
+// Spontane Meldungen:
+//   READY <version>                 Kalibrierung abgeschlossen, Fahrbefehle moeglich
+//   LIMIT <Schalter> measured=<alt> set=<neu>   Endschalter im Betrieb ausgeloest, Position neu gesetzt
+//   ERROR <Code>                    Fehler (z.B. HOMING_FAILED_Z)
 // Positionen in Schritten, Geschwindigkeit in Schritten pro Sekunde.
 //
-// Nullpunkt: Es gibt keine Endschalter. Die Position beim Start gilt als 0. Der UNO startet neu,
-// sobald ROS den seriellen Port oeffnet; der Roboter muss deshalb vor dem Start von ROS in seiner
-// Nullposition stehen.
+// Nullpunkte: X = Position beim Start (keine Endschalter, Raeder). Y und Z werden beim Start
+// kalibriert: Z faehrt nach oben, Y nach links, bis der Referenzschalter ausloest; der Punkt, an dem
+// der Schalter beim langsamen Zurueckfahren wieder freigibt, ist 0. Der UNO startet neu, sobald ROS den
+// seriellen Port oeffnet -> die Kalibrierung laeuft bei jedem Start von ROS.
 namespace
 {
 using namespace mini_farmbot_pins;
+namespace proto = mini_farmbot_protocol;
 
+// ------------------------------------------------------------------ Endschalter (entprellt)
+struct LimitSwitch
+{
+  const char * name;
+  uint8_t pin;
+  bool active;               // entprellter Zustand: true = ausgeloest
+  bool raw;                  // letzter Rohwert
+  unsigned long changed_ms;  // Zeitpunkt der letzten Rohwert-Aenderung
+};
+
+LimitSwitch y_left{"Y_LEFT", Y_LEFT_LIMIT, false, false, 0};
+LimitSwitch y_right{"Y_RIGHT", Y_RIGHT_LIMIT, false, false, 0};
+LimitSwitch z_top{"Z_TOP", Z_TOP_LIMIT, false, false, 0};
+LimitSwitch z_bottom{"Z_BOTTOM", Z_BOTTOM_LIMIT, false, false, 0};
+LimitSwitch * const switches[] = {&y_left, &y_right, &z_top, &z_bottom};
+
+bool read_switch_raw(const LimitSwitch & sw)
+{
+  const int value = digitalRead(sw.pin);
+  return LIMIT_ACTIVE_HIGH ? value == HIGH : value == LOW;
+}
+
+void update_switches()
+{
+  const unsigned long now = millis();
+  for (LimitSwitch * sw : switches) {
+    const bool raw = read_switch_raw(*sw);
+    if (raw != sw->raw) {
+      sw->raw = raw;
+      sw->changed_ms = now;
+    } else if (raw != sw->active && now - sw->changed_ms >= proto::LIMIT_DEBOUNCE_MS) {
+      sw->active = raw;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ Motoren und Achsen
 AccelStepper x1_motor(AccelStepper::DRIVER, X1_STEP, X1_DIRECTION);
 AccelStepper x2_motor(AccelStepper::DRIVER, X2_STEP, X2_DIRECTION);
 AccelStepper y_motor(AccelStepper::DRIVER, Y_STEP, Y_DIRECTION);
@@ -31,7 +76,41 @@ AccelStepper * const motors[] = {&x1_motor, &x2_motor, &y_motor, &z_motor};
 constexpr uint8_t MOTOR_COUNT = sizeof(motors) / sizeof(motors[0]);
 constexpr uint8_t AXIS_COUNT = 3;  // X, Y, Z im Protokoll
 
-char command_line[mini_farmbot_protocol::MAX_LINE_LENGTH];
+// Achse mit Endschaltern: Referenzschalter (Nullpunkt) und Gegenschalter (Sicherheit).
+struct SwitchedAxis
+{
+  const char * name;
+  AccelStepper * motor;
+  LimitSwitch * reference;
+  LimitSwitch * opposite;
+  int8_t homing_direction;   // Richtung zum Referenzschalter in Schritten (+1 / -1)
+  long switch_distance;      // Fahrweg zwischen den beiden Ausloesepunkten [Schritte]
+  float homing_speed;
+  long reference_trigger;    // Ausloesepunkt Referenzschalter (relativ zum Nullpunkt)
+  long opposite_trigger;     // Ausloesepunkt Gegenschalter (relativ zum Nullpunkt)
+};
+
+// Y: positiv = rechts, Referenz links  -> Kalibrierung in negativer Richtung.
+// Z: positiv = oben,   Referenz oben   -> Kalibrierung in positiver Richtung.
+SwitchedAxis y_axis{"Y", &y_motor, &y_left, &y_right, -1, proto::Y_SWITCH_DISTANCE_STEPS,
+  proto::HOMING_SPEED_Y, 0, 0};
+SwitchedAxis z_axis{"Z", &z_motor, &z_top, &z_bottom, +1, proto::Z_SWITCH_DISTANCE_STEPS,
+  proto::HOMING_SPEED_Z, 0, 0};
+// Reihenfolge der Kalibrierung: zuerst Z (Werkzeug hoch), dann Y (kollisionsfrei).
+SwitchedAxis * const homing_order[] = {&z_axis, &y_axis};
+SwitchedAxis * const switched_axes[] = {&y_axis, &z_axis};
+constexpr uint8_t HOMING_AXIS_COUNT = sizeof(homing_order) / sizeof(homing_order[0]);
+
+// ------------------------------------------------------------------ Zustand
+enum class Mode : uint8_t { HOMING, READY, FAULT };
+enum class HomingStep : uint8_t { SEEK, RELEASE };
+
+Mode mode = Mode::HOMING;
+HomingStep homing_step = HomingStep::SEEK;
+uint8_t homing_index = 0;
+long homing_trigger_position = 0;   // Ausloesepunkt waehrend der Kalibrierung (temporaere Koordinate)
+
+char command_line[proto::MAX_LINE_LENGTH];
 unsigned int command_length = 0;
 unsigned long last_status_time = 0;
 long active_command_id = 0;
@@ -40,8 +119,8 @@ bool was_busy = false;
 
 bool motors_busy()
 {
-  for (uint8_t index = 0; index < MOTOR_COUNT; ++index) {
-    if (motors[index]->distanceToGo() != 0) {
+  for (AccelStepper * motor : motors) {
+    if (motor->distanceToGo() != 0) {
       return true;
     }
   }
@@ -50,7 +129,11 @@ bool motors_busy()
 
 const char * current_state_name()
 {
-  return motors_busy() ? "MOVING" : "IDLE";
+  switch (mode) {
+    case Mode::HOMING: return "HOMING";
+    case Mode::FAULT: return "ERROR";
+    default: return motors_busy() ? "MOVING" : "IDLE";
+  }
 }
 
 void print_positions(const char * state)
@@ -66,16 +149,177 @@ void print_positions(const char * state)
   Serial.println(state);
 }
 
-void stop_all_motors()
+// Sofortiger Halt ohne Bremsrampe: setCurrentPosition() setzt Geschwindigkeit und Restweg auf 0.
+void hard_stop(AccelStepper & motor)
 {
-  for (uint8_t index = 0; index < MOTOR_COUNT; ++index) {
-    motors[index]->stop();
+  motor.setCurrentPosition(motor.currentPosition());
+}
+
+void hard_stop_all()
+{
+  for (AccelStepper * motor : motors) {
+    hard_stop(*motor);
   }
   move_active = false;
 }
 
+// ------------------------------------------------------------------ Kalibrierung (Homing)
+void enter_fault(const char * code, const char * axis_name)
+{
+  hard_stop_all();
+  mode = Mode::FAULT;
+  Serial.print("ERROR ");
+  Serial.print(code);
+  Serial.println(axis_name);
+}
+
+void start_seek(SwitchedAxis & axis)
+{
+  axis.motor->setCurrentPosition(0);  // temporaere Koordinate fuer die Suchfahrt
+  axis.motor->setMaxSpeed(proto::MAX_SPEED_STEPS_PER_SECOND);
+  axis.motor->setSpeed(axis.homing_direction * axis.homing_speed);
+  homing_step = HomingStep::SEEK;
+}
+
+void begin_homing()
+{
+  hard_stop_all();
+  mode = Mode::HOMING;
+  homing_index = 0;
+  start_seek(*homing_order[0]);
+  Serial.println("HOMING START");
+}
+
+void finish_homing()
+{
+  mode = Mode::READY;
+  for (AccelStepper * motor : motors) {
+    motor->setMaxSpeed(proto::MAX_SPEED_STEPS_PER_SECOND);
+  }
+  // Zuerst die gueltige Position melden, dann READY: Das ROS-Plugin uebernimmt beim READY die
+  // zuletzt gemeldete Position als Startwert.
+  print_positions("IDLE");
+  Serial.print("READY ");
+  Serial.println(MINI_FARMBOT_PROTOCOL_VERSION);
+}
+
+void run_homing()
+{
+  SwitchedAxis & axis = *homing_order[homing_index];
+  AccelStepper & motor = *axis.motor;
+
+  if (homing_step == HomingStep::SEEK) {
+    if (axis.opposite->active) {
+      // Gegenschalter statt Referenzschalter: Fahrtrichtung ist falsch konfiguriert
+      enter_fault("HOMING_WRONG_DIRECTION_", axis.name);
+      return;
+    }
+    if (axis.reference->active) {
+      hard_stop(motor);
+      homing_trigger_position = motor.currentPosition();
+      motor.setSpeed(-axis.homing_direction * proto::HOMING_RELEASE_SPEED);
+      homing_step = HomingStep::RELEASE;
+      return;
+    }
+    const long max_search = axis.switch_distance * (100L + proto::HOMING_SEARCH_MARGIN_PERCENT) / 100L;
+    if (labs(motor.currentPosition()) > max_search) {
+      enter_fault("HOMING_FAILED_", axis.name);  // Schalter nicht gefunden
+      return;
+    }
+    motor.runSpeed();
+    return;
+  }
+
+  // RELEASE: langsam zurueck, bis der Referenzschalter wieder freigibt
+  if (!axis.reference->active) {
+    const long release_position = motor.currentPosition();
+    motor.setCurrentPosition(0);  // Nullpunkt der Achse
+    axis.reference_trigger = homing_trigger_position - release_position;
+    axis.opposite_trigger = axis.reference_trigger - axis.homing_direction * axis.switch_distance;
+    homing_index++;
+    if (homing_index < HOMING_AXIS_COUNT) {
+      start_seek(*homing_order[homing_index]);
+    } else {
+      finish_homing();
+    }
+    return;
+  }
+  if (labs(motor.currentPosition() - homing_trigger_position) > proto::HOMING_MAX_RELEASE_STEPS) {
+    enter_fault("HOMING_SWITCH_STUCK_", axis.name);  // klemmt oder Kabelbruch (NC)
+    return;
+  }
+  motor.runSpeed();
+}
+
+// ------------------------------------------------------------------ Endschalter im Betrieb
+long axis_min(const SwitchedAxis & axis)
+{
+  return min(axis.reference_trigger, axis.opposite_trigger);
+}
+
+long axis_max(const SwitchedAxis & axis)
+{
+  return max(axis.reference_trigger, axis.opposite_trigger);
+}
+
+// Ziel begrenzen: nie weiter als knapp ueber die Schalter hinaus, und nicht weiter in Richtung
+// eines gerade betaetigten Schalters.
+long limit_target(const SwitchedAxis & axis, long target)
+{
+  const long overtravel = axis.switch_distance * proto::SWITCH_OVERTRAVEL_PERCENT / 100L;
+  target = constrain(target, axis_min(axis) - overtravel, axis_max(axis) + overtravel);
+  const long current = axis.motor->currentPosition();
+  const int8_t to_reference = axis.homing_direction;
+  if (axis.reference->active && (target - current) * to_reference > 0) {
+    target = current;
+  }
+  if (axis.opposite->active && (target - current) * -to_reference > 0) {
+    target = current;
+  }
+  return target;
+}
+
+void on_limit_hit(SwitchedAxis & axis, const LimitSwitch & sw, long new_position)
+{
+  const long measured = axis.motor->currentPosition();
+  axis.motor->setCurrentPosition(new_position);  // sofort stoppen und Position neu bestimmen
+  Serial.print("LIMIT ");
+  Serial.print(sw.name);
+  Serial.print(" measured=");
+  Serial.print(measured);
+  Serial.print(" set=");
+  Serial.println(new_position);
+  print_positions(current_state_name());
+}
+
+void check_limits_during_operation()
+{
+  for (SwitchedAxis * axis : switched_axes) {
+    const long to_go = axis->motor->distanceToGo();
+    if (to_go == 0) {
+      continue;
+    }
+    const int8_t direction = to_go > 0 ? 1 : -1;
+    if (axis->reference->active && direction == axis->homing_direction) {
+      on_limit_hit(*axis, *axis->reference, axis->reference_trigger);
+    } else if (axis->opposite->active && direction == -axis->homing_direction) {
+      on_limit_hit(*axis, *axis->opposite, axis->opposite_trigger);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ Befehle
 void handle_move(char * first_token)
 {
+  if (mode == Mode::HOMING) {
+    Serial.println("ERROR BUSY_HOMING");
+    return;
+  }
+  if (mode == Mode::FAULT) {
+    Serial.println("ERROR NOT_HOMED");
+    return;
+  }
+
   long targets[AXIS_COUNT];
   char * token = first_token;
   for (uint8_t index = 0; index < AXIS_COUNT; ++index) {
@@ -96,24 +340,36 @@ void handle_move(char * first_token)
     Serial.println("ERROR INVALID_SPEED");
     return;
   }
-  if (speed > mini_farmbot_protocol::MAX_SPEED_STEPS_PER_SECOND) {
-    speed = mini_farmbot_protocol::MAX_SPEED_STEPS_PER_SECOND;
+  if (speed > proto::MAX_SPEED_STEPS_PER_SECOND) {
+    speed = proto::MAX_SPEED_STEPS_PER_SECOND;
   }
 
   token = strtok(nullptr, " ");
   active_command_id = token == nullptr ? 0 : atol(token);
 
-  for (uint8_t index = 0; index < MOTOR_COUNT; ++index) {
-    motors[index]->setMaxSpeed(speed);
+  for (AccelStepper * motor : motors) {
+    motor->setMaxSpeed(speed);
   }
   x1_motor.moveTo(targets[0]);
   x2_motor.moveTo(targets[0]);
-  y_motor.moveTo(targets[1]);
-  z_motor.moveTo(targets[2]);
+  y_motor.moveTo(limit_target(y_axis, targets[1]));
+  z_motor.moveTo(limit_target(z_axis, targets[2]));
 
   move_active = true;
   Serial.print("ACK MOVE ");
   Serial.println(active_command_id);
+}
+
+void print_limits()
+{
+  Serial.print("LIMITS YL=");
+  Serial.print(y_left.active ? 1 : 0);
+  Serial.print(" YR=");
+  Serial.print(y_right.active ? 1 : 0);
+  Serial.print(" ZT=");
+  Serial.print(z_top.active ? 1 : 0);
+  Serial.print(" ZB=");
+  Serial.println(z_bottom.active ? 1 : 0);
 }
 
 void handle_command(char * command)
@@ -127,9 +383,21 @@ void handle_command(char * command)
     Serial.println("PONG");
   } else if (strcmp(operation, "STATUS") == 0) {
     print_positions(current_state_name());
+  } else if (strcmp(operation, "LIMITS") == 0) {
+    print_limits();
   } else if (strcmp(operation, "STOP") == 0) {
-    stop_all_motors();
+    if (mode == Mode::HOMING) {
+      enter_fault("HOMING_ABORTED", "");
+    } else {
+      for (AccelStepper * motor : motors) {
+        motor->stop();
+      }
+      move_active = false;
+    }
     Serial.println("ACK STOP");
+  } else if (strcmp(operation, "HOME") == 0) {
+    Serial.println("ACK HOME");
+    begin_homing();
   } else if (strcmp(operation, "MOVE") == 0) {
     handle_move(strtok(nullptr, " "));
   } else {
@@ -150,7 +418,7 @@ void read_serial_commands()
       continue;
     }
 
-    if (command_length + 1 < mini_farmbot_protocol::MAX_LINE_LENGTH) {
+    if (command_length + 1 < proto::MAX_LINE_LENGTH) {
       command_line[command_length++] = character;
     } else {
       command_length = 0;
@@ -161,8 +429,9 @@ void read_serial_commands()
 
 void run_motors()
 {
-  for (uint8_t index = 0; index < MOTOR_COUNT; ++index) {
-    motors[index]->run();
+  check_limits_during_operation();
+  for (AccelStepper * motor : motors) {
+    motor->run();
   }
 
   if (move_active && !motors_busy()) {
@@ -172,15 +441,15 @@ void run_motors()
   }
 }
 
-// Meldet die Position periodisch, solange sich etwas bewegt (auch beim Abbremsen nach STOP),
-// und genau einmal beim Stillstand. Ohne diese letzte Meldung bliebe in ROS die Position der
+// Meldet die Position periodisch, solange sich etwas bewegt (Kalibrierung, Fahrt, Abbremsen nach
+// STOP), und genau einmal beim Stillstand. Ohne diese letzte Meldung bliebe in ROS die Position der
 // letzten periodischen Meldung stehen, also bis zu STATUS_INTERVAL_MS vor dem tatsaechlichen Ziel.
 void publish_status()
 {
-  const bool busy = motors_busy();
+  const bool busy = mode == Mode::HOMING || motors_busy();
   if (busy) {
     const unsigned long now = millis();
-    if (now - last_status_time >= mini_farmbot_protocol::STATUS_INTERVAL_MS) {
+    if (now - last_status_time >= proto::STATUS_INTERVAL_MS) {
       last_status_time = now;
       print_positions(current_state_name());
     }
@@ -193,21 +462,39 @@ void publish_status()
 
 void setup()
 {
-  for (uint8_t index = 0; index < MOTOR_COUNT; ++index) {
-    motors[index]->setMinPulseWidth(STEP_PULSE_WIDTH_US);
-    motors[index]->setAcceleration(
-      mini_farmbot_protocol::DEFAULT_ACCELERATION_STEPS_PER_SECOND_SQUARED);
+  for (LimitSwitch * sw : switches) {
+    pinMode(sw->pin, INPUT_PULLUP);
   }
-  // Richtung von X2 umkehren (gespiegelte Montage); STEP und ENA bleiben unveraendert.
-  x2_motor.setPinsInverted(X2_DIRECTION_INVERTED, false, false);
+  delay(proto::LIMIT_DEBOUNCE_MS);
+  for (LimitSwitch * sw : switches) {
+    sw->raw = read_switch_raw(*sw);
+    sw->active = sw->raw;
+    sw->changed_ms = millis();
+  }
 
-  Serial.begin(mini_farmbot_protocol::SERIAL_BAUD_RATE);
-  Serial.println("READY 1");
+  for (AccelStepper * motor : motors) {
+    motor->setMinPulseWidth(STEP_PULSE_WIDTH_US);
+    motor->setMaxSpeed(proto::MAX_SPEED_STEPS_PER_SECOND);
+    motor->setAcceleration(proto::DEFAULT_ACCELERATION_STEPS_PER_SECOND_SQUARED);
+  }
+  // Drehrichtungen an das Robotermodell anpassen; STEP und ENA bleiben unveraendert.
+  x2_motor.setPinsInverted(X2_DIRECTION_INVERTED, false, false);
+  y_motor.setPinsInverted(Y_DIRECTION_INVERTED, false, false);
+  z_motor.setPinsInverted(Z_DIRECTION_INVERTED, false, false);
+
+  Serial.begin(proto::SERIAL_BAUD_RATE);
+  // X: aktuelle Position = 0 (AccelStepper startet bei 0). Y und Z werden kalibriert.
+  begin_homing();
 }
 
 void loop()
 {
+  update_switches();
   read_serial_commands();
-  run_motors();
+  if (mode == Mode::HOMING) {
+    run_homing();
+  } else if (mode == Mode::READY) {
+    run_motors();
+  }
   publish_status();
 }

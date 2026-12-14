@@ -1,7 +1,9 @@
 #include "mini_farmbot_hardware/mini_farmbot_system.hpp"
 
 #include <cerrno>
+#include <chrono>
 #include <fcntl.h>
+#include <thread>
 #include <sstream>
 #include <stdexcept>
 #include <termios.h>
@@ -52,6 +54,11 @@ hardware_interface::CallbackReturn MiniFarmbotSystem::on_init(
     max_speed_steps_per_second_ = std::stod(max_speed->second);
   }
 
+  const auto startup_timeout = info.hardware_parameters.find("startup_timeout_s");
+  if (startup_timeout != info.hardware_parameters.end()) {
+    startup_timeout_s_ = std::stod(startup_timeout->second);
+  }
+
   return hardware_interface::CallbackReturn::SUCCESS;
 }
 
@@ -79,14 +86,56 @@ hardware_interface::CallbackReturn MiniFarmbotSystem::on_activate(
   const rclcpp_lifecycle::State &)
 {
   if (!open_serial_port()) {
+    RCLCPP_ERROR(logger_, "Serieller Port %s konnte nicht geoeffnet werden", device_.c_str());
+    return hardware_interface::CallbackReturn::ERROR;
+  }
+
+  // Das Oeffnen des Ports startet den Arduino neu; die Firmware kalibriert dann Z und Y und meldet
+  // danach READY. Erst dann werden die Controller aktiv -> keine Fahrbefehle waehrend der Kalibrierung.
+  if (!wait_for_calibration()) {
+    close_serial_port();
     return hardware_interface::CallbackReturn::ERROR;
   }
 
   commands_ = positions_;
   command_sent_ = false;
   active_ = true;
-  send_line("PING");
   return hardware_interface::CallbackReturn::SUCCESS;
+}
+
+bool MiniFarmbotSystem::wait_for_calibration()
+{
+  using clock = std::chrono::steady_clock;
+  ready_received_ = false;
+  calibration_error_.clear();
+  RCLCPP_INFO(
+    logger_, "Warte auf Kalibrierung (Homing) des Arduino, hoechstens %.0f s ...", startup_timeout_s_);
+
+  const auto start = clock::now();
+  auto last_report = start;
+  while (!ready_received_) {
+    process_serial_input();
+    if (!calibration_error_.empty()) {
+      RCLCPP_ERROR(logger_, "Kalibrierung fehlgeschlagen: %s", calibration_error_.c_str());
+      return false;
+    }
+    const auto now = clock::now();
+    if (std::chrono::duration<double>(now - start).count() > startup_timeout_s_) {
+      RCLCPP_ERROR(
+        logger_, "Keine Meldung READY vom Arduino innerhalb von %.0f s (Kalibrierung haengt?)",
+        startup_timeout_s_);
+      return false;
+    }
+    if (now - last_report > std::chrono::seconds(5)) {
+      RCLCPP_INFO(logger_, "Kalibrierung laeuft ...");
+      last_report = now;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  RCLCPP_INFO(
+    logger_, "Kalibrierung abgeschlossen: X=%.4f Y=%.4f Z=%.4f m", positions_[0], positions_[1],
+    positions_[2]);
+  return true;
 }
 
 hardware_interface::CallbackReturn MiniFarmbotSystem::on_deactivate(
@@ -242,6 +291,22 @@ void MiniFarmbotSystem::process_serial_line(const std::string & line)
   std::istringstream message(line);
   std::string type;
   message >> type;
+  if (type == "READY") {
+    ready_received_ = true;
+    return;
+  }
+  if (type == "LIMIT") {
+    // Endschalter im Betrieb ausgeloest; die Firmware hat die Position bereits neu gesetzt
+    RCLCPP_WARN(logger_, "Endschalter ausgeloest, Position neu bestimmt: %s", line.c_str());
+    return;
+  }
+  if (type == "ERROR") {
+    RCLCPP_ERROR(logger_, "Arduino meldet: %s", line.c_str());
+    if (line.rfind("ERROR HOMING_", 0) == 0) {
+      calibration_error_ = line;
+    }
+    return;
+  }
   if (type != "STATE") {
     return;
   }

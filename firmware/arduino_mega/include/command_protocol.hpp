@@ -1,6 +1,10 @@
 #ifndef MINI_FARMBOT_COMMAND_PROTOCOL_HPP
 #define MINI_FARMBOT_COMMAND_PROTOCOL_HPP
 
+#ifndef MINI_FARMBOT_PROTOCOL_VERSION
+#define MINI_FARMBOT_PROTOCOL_VERSION 2
+#endif
+
 namespace mini_farmbot_protocol
 {
 
@@ -17,6 +21,31 @@ constexpr float DEFAULT_ACCELERATION_STEPS_PER_SECOND_SQUARED = 20000.0F;
 // Motoren selbst erzeugen; hoehere Werte erreicht er nicht zuverlaessig. Bei 1600 Mikroschritten
 // entsprechen 1500 Schritte/s knapp einer Motorumdrehung pro Sekunde. Am Geraet pruefen.
 constexpr float MAX_SPEED_STEPS_PER_SECOND = 1500.0F;
+
+// ---------------------------------------------------------------- Endschalter / Kalibrierung
+// Fahrweg zwischen den beiden Ausloesepunkten einer Achse, in Schritten
+// (Schritte = Meter x steps_per_meter aus ros2_control.xacro).
+//   Y: 0.27 m x 20371.8  = 5500
+//   Z: 0.20 m x 266666.7 = 53333
+// Gemessen wurde der Abstand der Schalter. Ist der tatsaechliche Fahrweg kuerzer (Breite des Teils,
+// das die Schalter betaetigt), meldet die Firmware beim Ausloesen des Gegenschalters
+// "LIMIT ... measured=<Position>" -> diesen Wert (Betrag) hier eintragen.
+constexpr long Y_SWITCH_DISTANCE_STEPS = 5500L;
+constexpr long Z_SWITCH_DISTANCE_STEPS = 53333L;
+// Fahrziele duerfen so weit (in Prozent des Schalterabstands) ueber einen Schalter hinaus zeigen,
+// damit der Schalter auch bei leicht falschem Abstand sicher erreicht und erkannt wird.
+constexpr long SWITCH_OVERTRAVEL_PERCENT = 10L;
+
+// Kalibrierung: Suchfahrt mit konstanter Geschwindigkeit (ohne Rampe) zum Referenzschalter,
+// dann langsames Freifahren. Nullpunkt = Stelle, an der der Schalter gerade wieder freigibt.
+constexpr float HOMING_SPEED_Y = 600.0F;          // ca. 3 cm/s
+constexpr float HOMING_SPEED_Z = 1000.0F;         // ca. 3.75 mm/s
+constexpr float HOMING_RELEASE_SPEED = 200.0F;
+constexpr long HOMING_SEARCH_MARGIN_PERCENT = 20L;  // max. Suchweg = Schalterabstand + 20 %
+constexpr long HOMING_MAX_RELEASE_STEPS = 2000L;    // laenger "betaetigt" = Schalter klemmt/Kabelbruch
+
+// Ein Schalterzustand gilt erst als geaendert, wenn er so lange stabil ist (Prellen, Stoerungen).
+constexpr unsigned long LIMIT_DEBOUNCE_MS = 5;
 
 }  // namespace mini_farmbot_protocol
 

@@ -39,6 +39,7 @@ from mini_farmbot_tasks.motion_profile import build_trajectory
 
 AXES = ('x', 'y', 'z')
 POLL_PERIOD_S = 0.05
+WAITING_MESSAGE = 'Warte auf Roboter (Kalibrierung laeuft?)'
 
 
 class TaskServer(Node):
@@ -146,8 +147,11 @@ class TaskServer(Node):
 
     def _poll_controller_state(self) -> None:
         if not self._list_client.service_is_ready():
+            # Controller Manager (noch) nicht da: Roboter startet oder kalibriert gerade
             with self._lock:
                 self._enabled = False
+                if not self._busy:
+                    self._message = WAITING_MESSAGE
             return
         future = self._list_client.call_async(ListControllers.Request())
         future.add_done_callback(self._on_controller_list)
@@ -160,6 +164,8 @@ class TaskServer(Node):
                      for c in response.controller)
         with self._lock:
             self._enabled = active
+            if self._message == WAITING_MESSAGE:
+                self._message = 'Bereit'
 
     # ------------------------------------------------------------------ Services
 

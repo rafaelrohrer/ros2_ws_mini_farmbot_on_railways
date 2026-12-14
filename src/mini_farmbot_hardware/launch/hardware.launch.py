@@ -51,16 +51,20 @@ def generate_launch_description():
             remappings=[('robot_description', '/robot_description')],
             output='screen',
         ),
+        # Der Controller Manager ist erst erreichbar, wenn das Plugin die Kalibrierung abgewartet hat
+        # (bis zu startup_timeout_s = 120 s) -> Spawner warten entsprechend lange.
         Node(
             package='controller_manager',
             executable='spawner',
-            arguments=['joint_state_broadcaster', '--controller-manager', '/controller_manager'],
+            arguments=['joint_state_broadcaster', '--controller-manager', '/controller_manager',
+                       '--controller-manager-timeout', '180'],
             output='screen',
         ),
         Node(
             package='controller_manager',
             executable='spawner',
-            arguments=['joint_trajectory_controller', '--controller-manager', '/controller_manager'],
+            arguments=['joint_trajectory_controller', '--controller-manager', '/controller_manager',
+                       '--controller-manager-timeout', '180'],
             output='screen',
         ),
     ])
