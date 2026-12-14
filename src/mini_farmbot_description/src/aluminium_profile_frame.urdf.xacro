@@ -13,6 +13,8 @@
          command_protocol.hpp: Y_SWITCH_DISTANCE_STEPS / Z_SWITCH_DISTANCE_STEPS) -->
     <xacro:property name="mini_farmbot_y_travel" value="0.27"/>
     <xacro:property name="mini_farmbot_z_travel" value="0.20"/>
+    <!-- Hoehe der Greiferkoerper-Mitte ueber base_link beim Start (Z = 0, oberer Endschalter) [m] -->
+    <xacro:property name="mini_farmbot_gripper_start_height" value="0.35"/>
 
     <xacro:property name="profile_mass" value="1.0"/>
     <xacro:property name="connector_size" value="0.1"/>
@@ -125,9 +127,13 @@
                     jx="${(profile_size / 2.0)+(connector_width / 2.0)}"
                     jy="${mini_farmbot_y_travel / 2.0}"
                     ay="-1" lower="0.0" upper="${mini_farmbot_y_travel}"/>
-        <!-- Z: Nullpunkt am oberen Endschalter, positiv = nach oben -> Arbeitsbereich nach unten negativ -->
+        <!-- Z: Nullpunkt am oberen Endschalter, positiv = nach oben -> Arbeitsbereich nach unten negativ.
+             jz hebt die Z-Einheit so an, dass die Greifermitte bei Z = 0 auf
+             mini_farmbot_gripper_start_height liegt. Ohne Versatz laege sie bei
+             rail_width + half_span - gripper_body_size/2 (= 0.25 m). -->
         <xacro:aluminium_profile_prismatic_joints name="z_joint" parent_link="y_to_z_connector" child_link="z_axis"
                     jx="${(profile_size / 2.0) + (connector_width / 2.0)}"
+                    jz="${mini_farmbot_gripper_start_height - (rail_width + half_span_mini_farmbot - gripper_body_size / 2.0)}"
                     az="1" lower="${-mini_farmbot_z_travel}" upper="0.0"/>
     </xacro:macro>
 
