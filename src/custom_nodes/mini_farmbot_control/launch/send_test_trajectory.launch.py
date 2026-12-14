@@ -21,7 +21,9 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'positions',
-            default_value='[0.2, 0.05, 0.05]',
+            # Innerhalb der Grenzen: Y 0..0.27 m, Z -0.20..0 m (unten = negativ). Ziele ausserhalb
+            # lehnt send_test_trajectory ab (Pruefung gegen die Grenzen im Robotermodell).
+            default_value='[0.2, 0.05, -0.05]',
             description='Target positions for x_joint, y_joint, z_joint as a YAML-style list',
         ),
         DeclareLaunchArgument(
