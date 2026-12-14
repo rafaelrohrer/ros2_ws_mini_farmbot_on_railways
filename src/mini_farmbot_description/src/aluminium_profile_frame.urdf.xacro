@@ -9,6 +9,11 @@
     <xacro:property name="profile_length_farmbot_y_axis" value="2.0" />
     <xacro:property name="half_span_farmbot" value="${profile_length_farmbot_vertical_frame / 2.0}"/>
 
+    <!-- Fahrweg zwischen den Endschaltern des Mini Farmbot [m] (wie in der Firmware,
+         command_protocol.hpp: Y_SWITCH_DISTANCE_STEPS / Z_SWITCH_DISTANCE_STEPS) -->
+    <xacro:property name="mini_farmbot_y_travel" value="0.27"/>
+    <xacro:property name="mini_farmbot_z_travel" value="0.20"/>
+
     <xacro:property name="profile_mass" value="1.0"/>
     <xacro:property name="connector_size" value="0.1"/>
     <xacro:property name="connector_width" value="0.01"/>
@@ -114,12 +119,16 @@
         <xacro:aluminium_profile_fixed_joints parent_link="leg_front_left" child_link="y_axis"
                     jx="${-half_span_mini_farmbot}" jy="${-half_span_mini_farmbot}" jz="${half_span_mini_farmbot}"/>
 
+        <!-- Y: Nullpunkt am linken Endschalter (Seite von rail_left = +y), positiv = nach rechts (-y),
+             daher ay="-1". Der Fahrweg ist auf dem Y-Profil zentriert. Grenzen = Endschalter. -->
         <xacro:aluminium_profile_prismatic_joints name="y_joint" parent_link="y_axis" child_link="y_to_z_connector"
                     jx="${(profile_size / 2.0)+(connector_width / 2.0)}"
-                    ay="1"/>
+                    jy="${mini_farmbot_y_travel / 2.0}"
+                    ay="-1" lower="0.0" upper="${mini_farmbot_y_travel}"/>
+        <!-- Z: Nullpunkt am oberen Endschalter, positiv = nach oben -> Arbeitsbereich nach unten negativ -->
         <xacro:aluminium_profile_prismatic_joints name="z_joint" parent_link="y_to_z_connector" child_link="z_axis"
                     jx="${(profile_size / 2.0) + (connector_width / 2.0)}"
-                    az="1"/>
+                    az="1" lower="${-mini_farmbot_z_travel}" upper="0.0"/>
     </xacro:macro>
 
     <xacro:macro name="aluminium_profile_frame_farmbot" params="frame_parent">
