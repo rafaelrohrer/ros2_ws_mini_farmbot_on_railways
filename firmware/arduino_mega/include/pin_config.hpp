@@ -27,9 +27,8 @@ constexpr uint8_t Z_DIRECTION = 9;
 constexpr uint8_t Y_LEFT_LIMIT = 10;    // Referenz: Nullpunkt Y (Kalibrierung faehrt nach links)
 constexpr uint8_t Y_RIGHT_LIMIT = 11;   // Sicherheit: Gegenseite Y
 constexpr uint8_t Z_TOP_LIMIT = 12;     // Referenz: Nullpunkt Z (Kalibrierung faehrt nach oben)
-constexpr uint8_t Z_BOTTOM_LIMIT = 13;  // Sicherheit: Gegenseite Z. D13 traegt auch die Onboard-LED
-                                        // (beim UNO R3 gepuffert, stoert nicht; LED zeigt den
-                                        // Schalterzustand). Bei Problemen auf A0 ausweichen.
+constexpr uint8_t Z_BOTTOM_LIMIT = A0;  // Sicherheit: Gegenseite Z. Analog-Pin A0 als Digitaleingang
+                                        // (nicht D13, weil dort die Onboard-LED haengt).
 constexpr bool LIMIT_ACTIVE_HIGH = true;
 
 // Drehrichtung: Positive Schritte muessen der positiven Achse im Robotermodell (URDF) entsprechen,
