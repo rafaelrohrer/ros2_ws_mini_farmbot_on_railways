@@ -18,11 +18,15 @@ mini_farmbot_task_server:
     steps_per_meter: [12126.1, 20371.8, 266666.7]
     # Schrittrate [Schritte/s] der fuehrenden Achse (die mit den meisten Schritten) im konstanten
     # Teil. Die anderen Achsen fahren proportional langsamer und kommen gleichzeitig an.
+    # Erlaubt 1.0 bis 1200.0 (max_speed_steps_per_second in ros2_control.xacro).
     step_rate: 1000.0
     # Dauer einer Rampe [s] (Anfahren bzw. Bremsen). Kleiner = schneller, aber ruckhafter.
     ramp_time: 0.3
     # Abstand der Stuetzpunkte [s], die an den Controller geschickt werden
     sample_period: 0.05
 
-    state_publish_rate: 5.0
-    controller_poll_period: 1.0
+    # Alle Werte werden nur beim Start gelesen (schreibgeschuetzt). Kommazahlen immer mit
+    # Dezimalpunkt schreiben (1000.0, nicht 1000), sonst bricht der Start mit Typfehler ab.
+    # Beschreibung und Wertebereiche: ros2 param describe /mini_farmbot_task_server <name>
+    state_publish_rate: 5.0       # [Hz]
+    controller_poll_period: 1.0   # [s]

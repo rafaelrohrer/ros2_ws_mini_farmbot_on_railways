@@ -23,6 +23,7 @@ import rclpy
 from action_msgs.msg import GoalStatus
 from control_msgs.action import FollowJointTrajectory
 from controller_manager_msgs.srv import ListControllers, SwitchController
+from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.clock import Clock, ClockType
@@ -47,20 +48,7 @@ class TaskServer(Node):
     def __init__(self) -> None:
         super().__init__('mini_farmbot_task_server')
 
-        self.declare_parameter('controller_name', 'joint_trajectory_controller')
-        self.declare_parameter('controller_manager', '/controller_manager')
-        self.declare_parameter('joint_names', ['x_joint', 'y_joint', 'z_joint'])
-        # Verfahrgrenzen ab Startposition [m]
-        self.declare_parameter('lower_limits', [0.0, 0.0, 0.0])
-        self.declare_parameter('upper_limits', [0.5, 0.4, 0.1])
-        # S-Kurven-Profil: Schritte pro Meter je Achse (wie in ros2_control.xacro), Schrittrate der
-        # fuehrenden Achse im konstanten Teil, Dauer einer Rampe, Abstand der Stuetzpunkte
-        self.declare_parameter('steps_per_meter', [12126.1, 20371.8, 266666.7])
-        self.declare_parameter('step_rate', 1000.0)
-        self.declare_parameter('ramp_time', 0.3)
-        self.declare_parameter('sample_period', 0.05)
-        self.declare_parameter('state_publish_rate', 5.0)
-        self.declare_parameter('controller_poll_period', 1.0)
+        self._declare_parameters()
 
         self._controller_name = str(self.get_parameter('controller_name').value)
         controller_manager = str(self.get_parameter('controller_manager').value).rstrip('/')
@@ -76,8 +64,12 @@ class TaskServer(Node):
                              ('upper_limits', self._upper), ('steps_per_meter', self._steps_per_meter)):
             if len(values) != len(AXES):
                 raise ValueError(f'Parameter {name} muss genau {len(AXES)} Eintraege haben')
-        if min(self._steps_per_meter + [self._step_rate, self._ramp_time, self._sample_period]) <= 0.0:
-            raise ValueError('steps_per_meter, step_rate, ramp_time und sample_period muessen > 0 sein')
+        if min(self._steps_per_meter) <= 0.0:
+            raise ValueError('steps_per_meter muss fuer jede Achse > 0 sein')
+        for axis, low, high in zip(AXES, self._lower, self._upper):
+            if low >= high:
+                raise ValueError(f'lower_limits muss kleiner als upper_limits sein (Achse {axis}: '
+                                 f'{low} >= {high})')
 
         self._lock = threading.Lock()
         self._positions: List[float] = [math.nan] * len(AXES)
@@ -112,14 +104,60 @@ class TaskServer(Node):
         # /clock-Publisher stuende die ROS-Zeit still, die Timer wuerden nie ausloesen und die
         # Webseite erhielte keinen Zustand. Anzeige und Statusabfrage brauchen keine Simulationszeit.
         wall_clock = Clock(clock_type=ClockType.STEADY_TIME)
-        rate = float(self.get_parameter('state_publish_rate').value)
-        self.create_timer(1.0 / rate if rate > 0.0 else 0.2, self._publish_state,
+        rate = float(self.get_parameter('state_publish_rate').value)  # > 0 durch Wertebereich
+        self.create_timer(1.0 / rate, self._publish_state,
                           callback_group=group, clock=wall_clock)
         self.create_timer(float(self.get_parameter('controller_poll_period').value),
                           self._poll_controller_state, callback_group=group, clock=wall_clock)
 
         self.get_logger().info(
             f'Bereit. Grenzen [m]: unten {self._lower}, oben {self._upper}')
+
+    # ------------------------------------------------------------------ Parameter
+
+    def _declare_parameters(self) -> None:
+        """Deklariert alle Parameter mit Typ, Beschreibung und Wertebereich.
+
+        Die Standardwerte entsprechen config/task_server.yaml. Alle Parameter werden nur beim
+        Start gelesen und sind deshalb schreibgeschuetzt: "ros2 param set" schlaegt mit einer
+        Meldung fehl, statt scheinbar zu wirken. Werte ausserhalb des Bereichs oder mit falschem
+        Typ (z.B. 1000 statt 1000.0) brechen den Start mit einer Fehlermeldung ab.
+        """
+        def declare(name, default, description, constraints='', value_range=None):
+            descriptor = ParameterDescriptor(
+                description=description, additional_constraints=constraints, read_only=True)
+            if value_range is not None:
+                descriptor.floating_point_range = [
+                    FloatingPointRange(from_value=value_range[0], to_value=value_range[1], step=0.0)]
+            self.declare_parameter(name, default, descriptor)
+
+        declare('controller_name', 'joint_trajectory_controller',
+                'Name des joint_trajectory_controller in ros2_control')
+        declare('controller_manager', '/controller_manager',
+                'Namespace des Controller Managers')
+        declare('joint_names', ['x_joint', 'y_joint', 'z_joint'],
+                'Gelenknamen in der Reihenfolge X, Y, Z (wie im URDF)', '3 Eintraege')
+        declare('lower_limits', [0.0, 0.0, -0.19],
+                'Untere Verfahrgrenzen [m] X, Y, Z; Ziele darunter werden abgelehnt',
+                '3 Eintraege, je kleiner als upper_limits')
+        declare('upper_limits', [0.5, 0.26, 0.0],
+                'Obere Verfahrgrenzen [m] X, Y, Z; Ziele darueber werden abgelehnt',
+                '3 Eintraege, je groesser als lower_limits')
+        declare('steps_per_meter', [12126.1, 20371.8, 266666.7],
+                'Schritte pro Meter X, Y, Z; muss mit ros2_control.xacro uebereinstimmen',
+                '3 Eintraege, je > 0')
+        declare('step_rate', 1000.0,
+                'Schrittrate [Schritte/s] der fuehrenden Achse im konstanten Teil der S-Kurve',
+                'hoechstens max_speed_steps_per_second des Hardware-Plugins (1200)',
+                (1.0, 1200.0))
+        declare('ramp_time', 0.3,
+                'Dauer einer Rampe [s] (Anfahren bzw. Bremsen) der S-Kurve', '', (0.05, 5.0))
+        declare('sample_period', 0.05,
+                'Abstand der Trajektorien-Stuetzpunkte [s]', '', (0.01, 0.5))
+        declare('state_publish_rate', 5.0,
+                'Frequenz [Hz], mit der /mini_farmbot/state veroeffentlicht wird', '', (0.5, 50.0))
+        declare('controller_poll_period', 1.0,
+                'Abstand [s] der Abfragen, ob der Controller aktiv ist', '', (0.1, 10.0))
 
     # ------------------------------------------------------------------ Zustand
 
