@@ -4,7 +4,6 @@ controller_manager:
     # Bewusst KEIN use_sim_time hier: Ein Wert unter "controller_manager" hat Vorrang vor jedem
     # allgemeinen Override aus einer Launch-Datei. Mit true wuerde der Controller Manager auf der
     # echten Hardware auf eine Simulationsuhr warten und keine Controller laden.
-    # In Gazebo setzt das gz_ros2_control-Plugin use_sim_time selbst auf true.
 
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster

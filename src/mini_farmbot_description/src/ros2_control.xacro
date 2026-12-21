@@ -8,14 +8,14 @@
         </joint>
     </xacro:macro>
 
+    <!-- Branch fuer den Raspberry Pi: ohne Gazebo-Simulation.
+         use_arduino_hardware:=true  -> eigenes Plugin MiniFarmbotSystem (serielle Verbindung zum UNO)
+         use_arduino_hardware:=false -> mock_components/GenericSystem (Attrappe, Test ohne UNO) -->
     <xacro:macro name="farmbot_ros2_control"
-                 params="controller_config:=controllers.yaml sim_mode:=false use_ros2_control:=true use_arduino_hardware:=false device:=/dev/ttyACM0">
+                 params="use_ros2_control:=true use_arduino_hardware:=false device:=/dev/ttyACM0">
         <xacro:if value="${use_ros2_control}">
             <ros2_control name="MiniFarmbotJointTrajectory1" type="system">
                 <hardware>
-                    <xacro:if value="${sim_mode}">
-                        <plugin>gz_ros2_control/GazeboSimSystem</plugin>
-                    </xacro:if>
                     <xacro:if value="${use_arduino_hardware}">
                         <plugin>mini_farmbot_hardware/MiniFarmbotSystem</plugin>
                         <!-- Einzige Quelle für die Hardware-Parameter: das Plugin liest nur diese <param>-Einträge. -->
@@ -41,10 +41,8 @@
                              (Z und Y fahren je die ganze Strecke ab; schlimmstenfalls ca. 125 s). -->
                         <param name="startup_timeout_s">240</param>
                     </xacro:if>
-                    <xacro:unless value="${sim_mode}">
-                        <xacro:unless value="${use_arduino_hardware}">
-                            <plugin>mock_components/GenericSystem</plugin>
-                        </xacro:unless>
+                    <xacro:unless value="${use_arduino_hardware}">
+                        <plugin>mock_components/GenericSystem</plugin>
                     </xacro:unless>
                 </hardware>
 
@@ -53,14 +51,6 @@
                 <xacro:ros2_joint_control name="y_joint"/>
                 <xacro:ros2_joint_control name="z_joint"/>
             </ros2_control>
-
-            <xacro:if value="${sim_mode}">
-                <gazebo>
-                    <plugin name="gz_ros2_control::GazeboSimROS2ControlPlugin" filename="/opt/ros/humble/lib/libign_ros2_control-system.so">
-                        <parameters>$(find mini_farmbot_description)/config/${controller_config}</parameters>
-                    </plugin>
-                </gazebo>
-            </xacro:if>
         </xacro:if>
     </xacro:macro>
 </robot>

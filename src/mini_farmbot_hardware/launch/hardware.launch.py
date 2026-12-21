@@ -22,7 +22,7 @@ def generate_launch_description():
     robot_description = ParameterValue(
         Command([
             'xacro ', xacro_file,
-            ' sim_mode:=false use_ros2_control:=true use_arduino_hardware:=true',
+            ' use_ros2_control:=true use_arduino_hardware:=true',
             ' device:=', device,
         ]),
         value_type=str,
