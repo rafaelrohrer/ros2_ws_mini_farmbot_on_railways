@@ -14,15 +14,20 @@
 //   HOME                            -> ACK HOME, Kalibrierung von Z und Y, danach READY <version>
 //   LIMITS                          -> LIMITS YL=<0|1> YR=<0|1> ZT=<0|1> ZB=<0|1>  (1 = ausgeloest)
 // Spontane Meldungen:
+//   SPAN <Achse> <Schritte>         bei der Kalibrierung gemessener Fahrweg zwischen den Schaltern
 //   READY <version>                 Kalibrierung abgeschlossen, Fahrbefehle moeglich
 //   LIMIT <Schalter> measured=<alt> set=<neu>   Endschalter im Betrieb ausgeloest, Position neu gesetzt
-//   ERROR <Code>                    Fehler (z.B. HOMING_FAILED_Z)
+//   ERROR <Code>                    Fehler (z.B. HOMING_FAILED_REFERENCE_Z)
 // Positionen in Schritten, Geschwindigkeit in Schritten pro Sekunde.
 //
-// Nullpunkte: X = Position beim Start (keine Endschalter, Raeder). Y und Z werden beim Start
-// kalibriert: Z faehrt nach oben, Y nach links, bis der Referenzschalter ausloest; der Punkt, an dem
-// der Schalter beim langsamen Zurueckfahren wieder freigibt, ist 0. Der UNO startet neu, sobald ROS den
-// seriellen Port oeffnet -> die Kalibrierung laeuft bei jedem Start von ROS.
+// Kalibrierung beim Start, je Achse die ganze Strecke: zuerst Z (unten -> oben), dann Y
+// (rechts -> links).
+//   1. Fahrt zum Gegenschalter (Z unten, Y rechts).
+//   2. Fahrt zum Referenzschalter (Z oben, Y links); der Weg dazwischen ist der gemessene Fahrweg.
+//   3. Langsam zurueck, bis der Referenzschalter freigibt: Das ist der Nullpunkt.
+// Danach steht Z oben und Y links. X = Position beim Start (keine Endschalter, Raeder).
+// Der UNO startet neu, sobald ROS den seriellen Port oeffnet -> die Kalibrierung laeuft bei jedem
+// Start von ROS.
 namespace
 {
 using namespace mini_farmbot_pins;
@@ -84,31 +89,34 @@ struct SwitchedAxis
   LimitSwitch * reference;
   LimitSwitch * opposite;
   int8_t homing_direction;   // Richtung zum Referenzschalter in Schritten (+1 / -1)
-  long switch_distance;      // Fahrweg zwischen den beiden Ausloesepunkten [Schritte]
+  long nominal_distance;     // erwarteter Fahrweg zwischen den Schaltern (Konfiguration) [Schritte]
   float homing_speed;
+  long switch_distance;      // gemessener Fahrweg zwischen den Ausloesepunkten [Schritte]
   long reference_trigger;    // Ausloesepunkt Referenzschalter (relativ zum Nullpunkt)
   long opposite_trigger;     // Ausloesepunkt Gegenschalter (relativ zum Nullpunkt)
 };
 
-// Y: positiv = rechts, Referenz links  -> Kalibrierung in negativer Richtung.
-// Z: positiv = oben,   Referenz oben   -> Kalibrierung in positiver Richtung.
+// Y: positiv = rechts, Referenz links  -> Referenz in negativer Richtung.
+// Z: positiv = oben,   Referenz oben   -> Referenz in positiver Richtung.
 SwitchedAxis y_axis{"Y", &y_motor, &y_left, &y_right, -1, proto::Y_SWITCH_DISTANCE_STEPS,
-  proto::HOMING_SPEED_Y, 0, 0};
+  proto::HOMING_SPEED_Y, proto::Y_SWITCH_DISTANCE_STEPS, 0, 0};
 SwitchedAxis z_axis{"Z", &z_motor, &z_top, &z_bottom, +1, proto::Z_SWITCH_DISTANCE_STEPS,
-  proto::HOMING_SPEED_Z, 0, 0};
-// Reihenfolge der Kalibrierung: zuerst Z (Werkzeug hoch), dann Y (kollisionsfrei).
+  proto::HOMING_SPEED_Z, proto::Z_SWITCH_DISTANCE_STEPS, 0, 0};
+// Reihenfolge der Kalibrierung: zuerst Z, sie endet oben (Werkzeug hoch). Danach faehrt Y die ganze
+// Breite ab, ohne mit dem abgesenkten Arm anzustossen.
 SwitchedAxis * const homing_order[] = {&z_axis, &y_axis};
 SwitchedAxis * const switched_axes[] = {&y_axis, &z_axis};
 constexpr uint8_t HOMING_AXIS_COUNT = sizeof(homing_order) / sizeof(homing_order[0]);
 
 // ------------------------------------------------------------------ Zustand
 enum class Mode : uint8_t { HOMING, READY, FAULT };
-enum class HomingStep : uint8_t { SEEK, RELEASE };
+enum class HomingStep : uint8_t { TO_OPPOSITE, TO_REFERENCE, RELEASE };
 
 Mode mode = Mode::HOMING;
-HomingStep homing_step = HomingStep::SEEK;
+HomingStep homing_step = HomingStep::TO_OPPOSITE;
 uint8_t homing_index = 0;
-long homing_trigger_position = 0;   // Ausloesepunkt waehrend der Kalibrierung (temporaere Koordinate)
+long homing_trigger_position = 0;   // Ausloesepunkt Referenzschalter (temporaere Koordinate)
+bool reference_was_free = false;    // Referenzschalter war waehrend der Fahrt zum Gegenschalter frei
 
 char command_line[proto::MAX_LINE_LENGTH];
 unsigned int command_length = 0;
@@ -173,12 +181,19 @@ void enter_fault(const char * code, const char * axis_name)
   Serial.println(axis_name);
 }
 
+// Schritt 1: weg vom Referenzschalter, zum Gegenschalter (Z nach unten, Y nach rechts).
 void start_seek(SwitchedAxis & axis)
 {
   axis.motor->setCurrentPosition(0);  // temporaere Koordinate fuer die Suchfahrt
   axis.motor->setMaxSpeed(proto::MAX_SPEED_STEPS_PER_SECOND);
-  axis.motor->setSpeed(axis.homing_direction * axis.homing_speed);
-  homing_step = HomingStep::SEEK;
+  axis.motor->setSpeed(-axis.homing_direction * axis.homing_speed);
+  reference_was_free = !axis.reference->active;
+  homing_step = HomingStep::TO_OPPOSITE;
+}
+
+long max_search_steps(const SwitchedAxis & axis)
+{
+  return axis.nominal_distance * (100L + proto::HOMING_SEARCH_MARGIN_PERCENT) / 100L;
 }
 
 void begin_homing()
@@ -208,12 +223,37 @@ void run_homing()
   SwitchedAxis & axis = *homing_order[homing_index];
   AccelStepper & motor = *axis.motor;
 
-  if (homing_step == HomingStep::SEEK) {
+  if (homing_step == HomingStep::TO_OPPOSITE) {
     if (axis.opposite->active) {
-      // Gegenschalter statt Referenzschalter: Fahrtrichtung ist falsch konfiguriert
-      enter_fault("HOMING_WRONG_DIRECTION_", axis.name);
+      // Gegenschalter erreicht: Ab hier wird der Weg bis zum Referenzschalter gemessen.
+      hard_stop(motor);
+      motor.setCurrentPosition(0);  // 0 = Ausloesepunkt Gegenschalter (temporaer)
+      motor.setSpeed(axis.homing_direction * axis.homing_speed);
+      homing_step = HomingStep::TO_REFERENCE;
       return;
     }
+    if (axis.reference->active) {
+      if (reference_was_free) {
+        // Referenzschalter statt Gegenschalter: Drehrichtung falsch oder Schalter vertauscht
+        enter_fault("HOMING_WRONG_DIRECTION_", axis.name);
+        return;
+      }
+      if (labs(motor.currentPosition()) > proto::HOMING_MAX_RELEASE_STEPS) {
+        enter_fault("HOMING_SWITCH_STUCK_", axis.name);  // Start auf dem Schalter, gibt nicht frei
+        return;
+      }
+    } else {
+      reference_was_free = true;
+    }
+    if (labs(motor.currentPosition()) > max_search_steps(axis)) {
+      enter_fault("HOMING_FAILED_OPPOSITE_", axis.name);  // Gegenschalter nicht gefunden
+      return;
+    }
+    motor.runSpeed();
+    return;
+  }
+
+  if (homing_step == HomingStep::TO_REFERENCE) {
     if (axis.reference->active) {
       hard_stop(motor);
       homing_trigger_position = motor.currentPosition();
@@ -221,9 +261,12 @@ void run_homing()
       homing_step = HomingStep::RELEASE;
       return;
     }
-    const long max_search = axis.switch_distance * (100L + proto::HOMING_SEARCH_MARGIN_PERCENT) / 100L;
-    if (labs(motor.currentPosition()) > max_search) {
-      enter_fault("HOMING_FAILED_", axis.name);  // Schalter nicht gefunden
+    if (axis.opposite->active && labs(motor.currentPosition()) > proto::HOMING_MAX_RELEASE_STEPS) {
+      enter_fault("HOMING_SWITCH_STUCK_", axis.name);  // Gegenschalter gibt nicht frei
+      return;
+    }
+    if (labs(motor.currentPosition()) > max_search_steps(axis)) {
+      enter_fault("HOMING_FAILED_REFERENCE_", axis.name);  // Referenzschalter nicht gefunden
       return;
     }
     motor.runSpeed();
@@ -232,10 +275,21 @@ void run_homing()
 
   // RELEASE: langsam zurueck, bis der Referenzschalter wieder freigibt
   if (!axis.reference->active) {
+    const long measured_span = labs(homing_trigger_position);
+    if (measured_span * 100L < axis.nominal_distance * proto::HOMING_MIN_SPAN_PERCENT) {
+      // Viel zu kurz: z.B. Schalter prellt oder beide Schalter an einer Stelle
+      enter_fault("HOMING_SPAN_TOO_SHORT_", axis.name);
+      return;
+    }
     const long release_position = motor.currentPosition();
     motor.setCurrentPosition(0);  // Nullpunkt der Achse
+    axis.switch_distance = measured_span;
     axis.reference_trigger = homing_trigger_position - release_position;
-    axis.opposite_trigger = axis.reference_trigger - axis.homing_direction * axis.switch_distance;
+    axis.opposite_trigger = -release_position;  // Gegenschalter lag bei temporaer 0
+    Serial.print("SPAN ");
+    Serial.print(axis.name);
+    Serial.print(' ');
+    Serial.println(measured_span);
     homing_index++;
     if (homing_index < HOMING_AXIS_COUNT) {
       start_seek(*homing_order[homing_index]);
@@ -463,7 +517,7 @@ void publish_status()
 void setup()
 {
   for (LimitSwitch * sw : switches) {
-    pinMode(sw->pin, INPUT_PULLUP);
+    pinMode(sw->pin, INPUT);  // externe Widerstaende, kein interner Pull-up
   }
   delay(proto::LIMIT_DEBOUNCE_MS);
   for (LimitSwitch * sw : switches) {

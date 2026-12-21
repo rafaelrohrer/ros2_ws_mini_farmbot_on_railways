@@ -52,7 +52,7 @@ private:
   std::array<double, 3> steps_per_meter_{{60000.0, 60000.0, 80000.0}};
   double max_speed_steps_per_second_{1000.0};
   // So lange wird beim Aktivieren auf "READY" der Firmware gewartet (Arduino-Reset + Kalibrierung)
-  double startup_timeout_s_{120.0};
+  double startup_timeout_s_{240.0};
   bool ready_received_{false};
   std::string calibration_error_;
   rclcpp::Logger logger_{rclcpp::get_logger("MiniFarmbotSystem")};

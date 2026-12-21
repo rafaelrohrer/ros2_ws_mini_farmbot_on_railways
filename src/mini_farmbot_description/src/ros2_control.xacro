@@ -38,8 +38,8 @@
                              in task_server.yaml), damit der Motor Verzoegerungen aufholen kann. -->
                         <param name="max_speed_steps_per_second">1200.0</param>
                         <!-- So lange wartet das Plugin beim Start auf das Ende der Kalibrierung
-                             (Z nach oben, Y nach links bis zum Endschalter; schlimmstenfalls ca. 75 s). -->
-                        <param name="startup_timeout_s">120</param>
+                             (Z und Y fahren je die ganze Strecke ab; schlimmstenfalls ca. 125 s). -->
+                        <param name="startup_timeout_s">240</param>
                     </xacro:if>
                     <xacro:unless value="${sim_mode}">
                         <xacro:unless value="${use_arduino_hardware}">

@@ -10,25 +10,28 @@ namespace mini_farmbot_pins
 {
 
 // X-Achse: zwei Motoren, die sich wie eine Achse bewegen (kein Endschalter, Raeder)
-constexpr uint8_t X1_STEP = 2;
-constexpr uint8_t X1_DIRECTION = 3;
-constexpr uint8_t X2_STEP = 4;
-constexpr uint8_t X2_DIRECTION = 5;
+constexpr uint8_t X1_STEP = 6;
+constexpr uint8_t X1_DIRECTION = 7;
+constexpr uint8_t X2_STEP = 2;
+constexpr uint8_t X2_DIRECTION = 3;
 
-constexpr uint8_t Y_STEP = 6;
-constexpr uint8_t Y_DIRECTION = 7;
+constexpr uint8_t Y_STEP = 8;
+constexpr uint8_t Y_DIRECTION = 9;
 
-constexpr uint8_t Z_STEP = 8;
-constexpr uint8_t Z_DIRECTION = 9;
+constexpr uint8_t Z_STEP = 4;
+constexpr uint8_t Z_DIRECTION = 5;
 
-// Endschalter (Oeffner / NC): COM -> GND, NC -> Pin, NO bleibt frei.
-// Der Pin nutzt den internen Pull-up: Ruhe = Kontakt geschlossen = LOW;
-// betaetigt ODER Kabelbruch = HIGH = gilt als ausgeloest (fehlersicher).
-constexpr uint8_t Y_LEFT_LIMIT = 10;    // Referenz: Nullpunkt Y (Kalibrierung faehrt nach links)
-constexpr uint8_t Y_RIGHT_LIMIT = 11;   // Sicherheit: Gegenseite Y
-constexpr uint8_t Z_TOP_LIMIT = 12;     // Referenz: Nullpunkt Z (Kalibrierung faehrt nach oben)
-constexpr uint8_t Z_BOTTOM_LIMIT = A0;  // Sicherheit: Gegenseite Z. Analog-Pin A0 als Digitaleingang
-                                        // (nicht D13, weil dort die Onboard-LED haengt).
+// Endschalter (Oeffner / NC) mit externen Widerstaenden; die Pins sind reine Eingaenge (INPUT),
+// der interne Pull-up ist aus. LIMIT_ACTIVE_HIGH legt fest, welcher Pegel "ausgeloest" bedeutet:
+//   externer Pull-up nach 5 V, COM -> GND:   Ruhe LOW, betaetigt/Kabelbruch HIGH -> true
+//   externer Pull-down nach GND, COM -> 5 V: Ruhe HIGH, betaetigt/Kabelbruch LOW -> false
+// In beiden Faellen gilt ein Kabelbruch als ausgeloest (fehlersicher).
+// Alle vier liegen auf Analog-Pins, die hier als Digitaleingaenge dienen.
+// A4 ist beim UNO zugleich I2C-SDA; solange kein I2C-Geraet angeschlossen ist, ist das unkritisch.
+constexpr uint8_t Y_LEFT_LIMIT = A0;    // Referenz: Nullpunkt Y (Kalibrierung faehrt nach links)
+constexpr uint8_t Y_RIGHT_LIMIT = A3;   // Sicherheit: Gegenseite Y
+constexpr uint8_t Z_TOP_LIMIT = A4;     // Referenz: Nullpunkt Z (Kalibrierung faehrt nach oben)
+constexpr uint8_t Z_BOTTOM_LIMIT = A1;  // Sicherheit: Gegenseite Z
 constexpr bool LIMIT_ACTIVE_HIGH = true;
 
 // Drehrichtung: Positive Schritte muessen der positiven Achse im Robotermodell (URDF) entsprechen,

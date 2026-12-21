@@ -295,6 +295,18 @@ void MiniFarmbotSystem::process_serial_line(const std::string & line)
     ready_received_ = true;
     return;
   }
+  if (type == "SPAN") {
+    // Bei der Kalibrierung gemessener Fahrweg zwischen den beiden Endschaltern einer Achse
+    std::string axis_name;
+    long span_steps = 0;
+    if (message >> axis_name >> span_steps) {
+      const std::size_t axis = axis_name == "Y" ? 1 : (axis_name == "Z" ? 2 : 0);
+      RCLCPP_INFO(
+        logger_, "Kalibrierung %s: Fahrweg zwischen den Endschaltern %ld Schritte = %.4f m",
+        axis_name.c_str(), span_steps, steps_to_meters(span_steps, axis));
+    }
+    return;
+  }
   if (type == "LIMIT") {
     // Endschalter im Betrieb ausgeloest; die Firmware hat die Position bereits neu gesetzt
     RCLCPP_WARN(logger_, "Endschalter ausgeloest, Position neu bestimmt: %s", line.c_str());
