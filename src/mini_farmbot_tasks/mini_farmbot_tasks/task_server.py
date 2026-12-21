@@ -8,6 +8,11 @@ Schnittstelle an und uebersetzt sie in Befehle fuer ros2_control:
   Action   /mini_farmbot/move_to  (mini_farmbot_interfaces/MoveTo)  zu Position x, y, z fahren
   Topic    /mini_farmbot/state    (mini_farmbot_interfaces/FarmbotState)  Zustand fuer die Anzeige
 
+Verfahrgrenzen: lower_limits/upper_limits aus task_server.yaml. Am Prototyp meldet das
+Hardware-Plugin nach der Kalibrierung den gemessenen Fahrweg auf /mini_farmbot/calibration; dann
+gelten fuer Y oben und Z unten die gemessenen Werte abzueglich calibration_margin. In Simulation
+und Attrappe gibt es keine Messung, dort bleiben die Werte aus der YAML-Datei (Ersatzwerte).
+
 Neue Funktionen (z.B. "fahre zu xyz und mache ein Bild") werden als weitere Actions/Services in
 diesem Node ergaenzt. Die Webseite bleibt dadurch ein duenner Client.
 """
@@ -30,12 +35,13 @@ from rclpy.clock import Clock, ClockType
 from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 from std_srvs.srv import SetBool, Trigger
 from trajectory_msgs.msg import JointTrajectoryPoint
 
 from mini_farmbot_interfaces.action import MoveTo
-from mini_farmbot_interfaces.msg import FarmbotState
+from mini_farmbot_interfaces.msg import Calibration, FarmbotState
 from mini_farmbot_tasks.motion_profile import build_trajectory
 
 AXES = ('x', 'y', 'z')
@@ -59,6 +65,7 @@ class TaskServer(Node):
         self._step_rate = float(self.get_parameter('step_rate').value)
         self._ramp_time = float(self.get_parameter('ramp_time').value)
         self._sample_period = float(self.get_parameter('sample_period').value)
+        self._calibration_margin = float(self.get_parameter('calibration_margin').value)
 
         for name, values in (('joint_names', self._joint_names), ('lower_limits', self._lower),
                              ('upper_limits', self._upper), ('steps_per_meter', self._steps_per_meter)):
@@ -82,6 +89,11 @@ class TaskServer(Node):
         self.create_subscription(JointState, '/joint_states', self._on_joint_states, 10,
                                  callback_group=group)
         self._state_pub = self.create_publisher(FarmbotState, '/mini_farmbot/state', 10)
+        # transient local: Die Messung kommt auch an, wenn der Task-Server nach der Kalibrierung startet
+        calibration_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                     durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(Calibration, '/mini_farmbot/calibration', self._on_calibration,
+                                 calibration_qos, callback_group=group)
 
         self._switch_client = self.create_client(
             SwitchController, f'{controller_manager}/switch_controller', callback_group=group)
@@ -111,7 +123,8 @@ class TaskServer(Node):
                           self._poll_controller_state, callback_group=group, clock=wall_clock)
 
         self.get_logger().info(
-            f'Bereit. Grenzen [m]: unten {self._lower}, oben {self._upper}')
+            f'Bereit. Grenzen [m] (Ersatzwerte bis zur Kalibrierung): unten {self._lower}, '
+            f'oben {self._upper}')
 
     # ------------------------------------------------------------------ Parameter
 
@@ -138,11 +151,16 @@ class TaskServer(Node):
         declare('joint_names', ['x_joint', 'y_joint', 'z_joint'],
                 'Gelenknamen in der Reihenfolge X, Y, Z (wie im URDF)', '3 Eintraege')
         declare('lower_limits', [0.0, 0.0, -0.19],
-                'Untere Verfahrgrenzen [m] X, Y, Z; Ziele darunter werden abgelehnt',
+                'Untere Verfahrgrenzen [m] X, Y, Z; Ziele darunter werden abgelehnt. '
+                'Z wird am Prototyp durch die Kalibrierung ersetzt',
                 '3 Eintraege, je kleiner als upper_limits')
         declare('upper_limits', [0.5, 0.26, 0.0],
-                'Obere Verfahrgrenzen [m] X, Y, Z; Ziele darueber werden abgelehnt',
+                'Obere Verfahrgrenzen [m] X, Y, Z; Ziele darueber werden abgelehnt. '
+                'Y wird am Prototyp durch die Kalibrierung ersetzt',
                 '3 Eintraege, je groesser als lower_limits')
+        declare('calibration_margin', 0.01,
+                'Sicherheitsabstand [m] zum rechten Y- und unteren Z-Endschalter, wenn die Grenzen '
+                'aus der Kalibrierung kommen', '', (0.0, 0.05))
         declare('steps_per_meter', [12126.1, 20371.8, 266666.7],
                 'Schritte pro Meter X, Y, Z; muss mit ros2_control.xacro uebereinstimmen',
                 '3 Eintraege, je > 0')
@@ -166,6 +184,30 @@ class TaskServer(Node):
             for name, position in zip(msg.name, msg.position):
                 if name in self._joint_names:
                     self._positions[self._joint_names.index(name)] = position
+
+    def _on_calibration(self, msg: Calibration) -> None:
+        """Uebernimmt Y oben und Z unten aus dem bei der Kalibrierung gemessenen Fahrweg."""
+        y_upper = msg.y_travel - self._calibration_margin
+        z_lower = -(msg.z_travel - self._calibration_margin)
+        with self._lock:
+            y_ok = math.isfinite(y_upper) and y_upper > self._lower[1]
+            z_ok = math.isfinite(z_lower) and z_lower < self._upper[2]
+            if y_ok:
+                self._upper[1] = y_upper
+            if z_ok:
+                self._lower[2] = z_lower
+            lower, upper = list(self._lower), list(self._upper)
+        if not (y_ok and z_ok):
+            self.get_logger().warn(
+                f'Kalibrierung unplausibel (Fahrweg Y {msg.y_travel:.4f} m, Z {msg.z_travel:.4f} m, '
+                f'Abstand {self._calibration_margin} m); betroffene Grenzen bleiben auf den Ersatzwerten')
+        self.get_logger().info(
+            f'Grenzen aus Kalibrierung [m]: Y {lower[1]:.4f} bis {upper[1]:.4f}, '
+            f'Z {lower[2]:.4f} bis {upper[2]:.4f} (X {lower[0]:.3f} bis {upper[0]:.3f} aus YAML)')
+
+    def _limits(self):
+        with self._lock:
+            return list(self._lower), list(self._upper)
 
     def _current_positions(self) -> List[float]:
         with self._lock:
@@ -253,7 +295,8 @@ class TaskServer(Node):
     # ------------------------------------------------------------------ Action move_to
 
     def _validate(self, target: List[float]) -> Optional[str]:
-        for axis, value, low, high in zip(AXES, target, self._lower, self._upper):
+        lower, upper = self._limits()
+        for axis, value, low, high in zip(AXES, target, lower, upper):
             if not math.isfinite(value):
                 return f'{axis} ist keine gueltige Zahl'
             if value < low or value > high:

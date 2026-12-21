@@ -2,6 +2,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <fcntl.h>
 #include <thread>
 #include <sstream>
@@ -59,6 +60,11 @@ hardware_interface::CallbackReturn MiniFarmbotSystem::on_init(
     startup_timeout_s_ = std::stod(startup_timeout->second);
   }
 
+  // Ergebnis der Kalibrierung fuer andere Nodes (Task-Server: Verfahrgrenzen aus der Messung)
+  calibration_node_ = rclcpp::Node::make_shared("mini_farmbot_calibration");
+  calibration_pub_ = calibration_node_->create_publisher<mini_farmbot_interfaces::msg::Calibration>(
+    "/mini_farmbot/calibration", rclcpp::QoS(1).reliable().transient_local());
+
   return hardware_interface::CallbackReturn::SUCCESS;
 }
 
@@ -108,6 +114,7 @@ bool MiniFarmbotSystem::wait_for_calibration()
   using clock = std::chrono::steady_clock;
   ready_received_ = false;
   calibration_error_.clear();
+  travel_m_.fill(std::numeric_limits<double>::quiet_NaN());
   RCLCPP_INFO(
     logger_, "Warte auf Kalibrierung (Homing) des Arduino, hoechstens %.0f s ...", startup_timeout_s_);
 
@@ -135,7 +142,25 @@ bool MiniFarmbotSystem::wait_for_calibration()
   RCLCPP_INFO(
     logger_, "Kalibrierung abgeschlossen: X=%.4f Y=%.4f Z=%.4f m", positions_[0], positions_[1],
     positions_[2]);
+  publish_calibration();
   return true;
+}
+
+void MiniFarmbotSystem::publish_calibration()
+{
+  if (std::isnan(travel_m_[0]) || std::isnan(travel_m_[1])) {
+    RCLCPP_WARN(
+      logger_, "Firmware hat keinen Fahrweg (SPAN) gemeldet; der Task-Server nutzt seine "
+      "Ersatzgrenzen aus task_server.yaml");
+    return;
+  }
+  mini_farmbot_interfaces::msg::Calibration message;
+  message.y_travel = travel_m_[0];
+  message.z_travel = travel_m_[1];
+  calibration_pub_->publish(message);
+  RCLCPP_INFO(
+    logger_, "Fahrweg veroeffentlicht auf /mini_farmbot/calibration: Y %.4f m, Z %.4f m",
+    message.y_travel, message.z_travel);
 }
 
 hardware_interface::CallbackReturn MiniFarmbotSystem::on_deactivate(
@@ -300,10 +325,14 @@ void MiniFarmbotSystem::process_serial_line(const std::string & line)
     std::string axis_name;
     long span_steps = 0;
     if (message >> axis_name >> span_steps) {
-      const std::size_t axis = axis_name == "Y" ? 1 : (axis_name == "Z" ? 2 : 0);
-      RCLCPP_INFO(
-        logger_, "Kalibrierung %s: Fahrweg zwischen den Endschaltern %ld Schritte = %.4f m",
-        axis_name.c_str(), span_steps, steps_to_meters(span_steps, axis));
+      if (axis_name == "Y" || axis_name == "Z") {
+        const std::size_t axis = axis_name == "Y" ? 1 : 2;
+        const double travel = steps_to_meters(span_steps, axis);
+        travel_m_[axis - 1] = travel;
+        RCLCPP_INFO(
+          logger_, "Kalibrierung %s: Fahrweg zwischen den Endschaltern %ld Schritte = %.4f m",
+          axis_name.c_str(), span_steps, travel);
+      }
     }
     return;
   }

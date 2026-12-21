@@ -3,12 +3,16 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
 #include "hardware_interface/system_interface.hpp"
 #include "hardware_interface/types/hardware_interface_return_values.hpp"
+#include "mini_farmbot_interfaces/msg/calibration.hpp"
 #include "rclcpp/duration.hpp"
+#include "rclcpp/node.hpp"
+#include "rclcpp/publisher.hpp"
 #include "rclcpp/logger.hpp"
 #include "rclcpp/logging.hpp"
 #include "rclcpp/time.hpp"
@@ -42,6 +46,7 @@ private:
   void process_serial_input();
   void process_serial_line(const std::string & line);
   bool wait_for_calibration();
+  void publish_calibration();
   long meters_to_steps(double position, std::size_t axis) const;
   double steps_to_meters(long steps, std::size_t axis) const;
 
@@ -55,6 +60,13 @@ private:
   double startup_timeout_s_{240.0};
   bool ready_received_{false};
   std::string calibration_error_;
+  // Bei der Kalibrierung gemessener Fahrweg Y und Z [m] (Meldung SPAN); NaN = noch nicht gemessen.
+  std::array<double, 2> travel_m_{{std::numeric_limits<double>::quiet_NaN(),
+    std::numeric_limits<double>::quiet_NaN()}};
+  // Eigener kleiner Node nur fuer /mini_farmbot/calibration. Ein Publisher braucht keinen Executor;
+  // "transient local" haelt die letzte Nachricht fuer spaeter startende Nodes (Task-Server) bereit.
+  rclcpp::Node::SharedPtr calibration_node_;
+  rclcpp::Publisher<mini_farmbot_interfaces::msg::Calibration>::SharedPtr calibration_pub_;
   rclcpp::Logger logger_{rclcpp::get_logger("MiniFarmbotSystem")};
   std::array<long, 3> last_command_steps_{{0, 0, 0}};
   int serial_fd_{-1};

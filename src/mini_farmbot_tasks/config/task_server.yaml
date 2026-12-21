@@ -5,13 +5,17 @@ mini_farmbot_task_server:
     joint_names: [x_joint, y_joint, z_joint]
 
     # Verfahrgrenzen [m] in der Reihenfolge X, Y, Z. Ziele ausserhalb werden abgelehnt.
-    #   X: ab Startposition (keine Endschalter)       -> PLATZHALTER, an die Schienen anpassen
-    #   Y: ab linkem Endschalter, positiv = rechts    -> Schalterabstand 27 cm, 1 cm Sicherheit
-    #   Z: ab oberem Endschalter, positiv = oben      -> Schalterabstand 20 cm, 1 cm Sicherheit
-    #      (nach unten fahren = negative Werte)
-    # Bei Aenderung der Schalterabstaende in der Firmware (command_protocol.hpp) mit anpassen.
+    #   X: ab Startposition (keine Endschalter), 0 bis 0.5 m
+    #   Y: ab linkem Endschalter, positiv = rechts
+    #   Z: ab oberem Endschalter, positiv = oben (nach unten fahren = negative Werte)
+    # Am Prototyp ersetzt die Kalibrierung Y oben und Z unten: Das Hardware-Plugin meldet den
+    # gemessenen Fahrweg auf /mini_farmbot/calibration, die Grenze ist dann
+    # Fahrweg - calibration_margin. Die Werte hier (Schalterabstand 27 cm / 20 cm minus 1 cm)
+    # gelten nur als Ersatz, solange keine Messung vorliegt (Simulation, Attrappe).
     lower_limits: [0.0, 0.0, -0.19]
     upper_limits: [0.5, 0.26, 0.0]
+    # Sicherheitsabstand [m] zum rechten Y- und unteren Z-Endschalter (0.0 bis 0.05)
+    calibration_margin: 0.01
 
     # S-Kurven-Profil: weich anfahren -> konstant -> weich bremsen.
     # Schritte pro Meter je Achse (X, Y, Z). MUSS mit ros2_control.xacro uebereinstimmen.

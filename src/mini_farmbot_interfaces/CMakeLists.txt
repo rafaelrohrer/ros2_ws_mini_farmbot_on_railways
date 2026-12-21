@@ -8,6 +8,7 @@ find_package(rosidl_default_generators REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/FarmbotState.msg"
+  "msg/Calibration.msg"
   "action/MoveTo.action"
 )
 
