@@ -6,7 +6,7 @@ import pytest
 
 from mini_farmbot_tasks.motion_profile import build_trajectory, make_scurve
 
-STEPS_PER_METER = [12126.1, 20371.8, 266666.7]
+STEPS_PER_METER = [12126.1, 20371.8, 200000.0]
 
 
 def test_long_move_reaches_constant_step_rate():
