@@ -28,17 +28,17 @@
                                 Theoretischer Wert: nach Einbau mit Massstab kalibrieren (Radschlupf).
                              Y: Radius Riemenscheibe 1,25 cm (Wirkradius; genauer: Zaehnezahl * Teilung)
                                 1600 / (2*pi * 0,0125 m) = 20371.8
-                             Z: dreigaengige Spindel, 6 mm Weg pro Umdrehung
-                                1600 / 0,006 m = 266666.7 -->
+                             Z: Trapezgewindespindel mit 8 mm Steigung (8 mm Weg pro Umdrehung, am Geraet bestaetigt)
+                                1600 / 0,008 m = 200000 -->
                         <param name="x_steps_per_meter">12126.1</param>
                         <param name="y_steps_per_meter">20371.8</param>
-                        <param name="z_steps_per_meter">266666.7</param>
+                        <param name="z_steps_per_meter">200000.0</param>
                         <!-- Obergrenze pro MOVE an die Firmware (diese begrenzt zusaetzlich auf 1500).
                              Etwas ueber der Reisegeschwindigkeit des S-Kurven-Profils (step_rate = 1000
                              in task_server.yaml), damit der Motor Verzoegerungen aufholen kann. -->
                         <param name="max_speed_steps_per_second">1200.0</param>
                         <!-- So lange wartet das Plugin beim Start auf das Ende der Kalibrierung
-                             (Z und Y fahren je die ganze Strecke ab; schlimmstenfalls ca. 125 s). -->
+                             (Z und Y fahren je die ganze Strecke ab; schlimmstenfalls ca. 100 s). -->
                         <param name="startup_timeout_s">240</param>
                     </xacro:if>
                     <xacro:unless value="${use_arduino_hardware}">

@@ -161,7 +161,7 @@ class TaskServer(Node):
         declare('calibration_margin', 0.01,
                 'Sicherheitsabstand [m] zum rechten Y- und unteren Z-Endschalter, wenn die Grenzen '
                 'aus der Kalibrierung kommen', '', (0.0, 0.05))
-        declare('steps_per_meter', [12126.1, 20371.8, 266666.7],
+        declare('steps_per_meter', [12126.1, 20371.8, 200000.0],
                 'Schritte pro Meter X, Y, Z; muss mit ros2_control.xacro uebereinstimmen',
                 '3 Eintraege, je > 0')
         declare('step_rate', 1000.0,
