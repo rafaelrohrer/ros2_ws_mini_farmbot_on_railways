@@ -1,0 +1,17 @@
+# Vorlage: rp4/install.sh ersetzt @USER@ und @WS_DIR@ und kopiert die Datei nach /etc/systemd/system/.
+[Unit]
+Description=Mini Farmbot - Weboberflaeche (rosbridge, Task-Server, HTTP-Server)
+After=network-online.target minifarmbot-hardware.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+ExecStart=/bin/bash -c 'source @WS_DIR@/rp4/ros_env.sh && exec ros2 launch mini_farmbot_web web_interface.launch.py'
+Restart=on-failure
+RestartSec=10
+KillSignal=SIGINT
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

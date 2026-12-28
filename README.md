@@ -13,19 +13,38 @@ Branch `verbesserungen`.
 | `src/mini_farmbot_web` | Web-Bedienung: rosbridge (gefiltert), Task-Server, HTTP-Server |
 | `firmware/arduino_mega` | Firmware für den Arduino UNO (PlatformIO, `env:uno`); wird einmal auf den UNO geflasht |
 | `rp4/ros_env.sh` | Umgebung: lädt ROS 2 und den Workspace, setzt `ROS_LOCALHOST_ONLY=1` |
+| `rp4/install.sh` | Installation in einem Schritt: ROS 2 Humble (ros-base), Abhängigkeiten, Build, Gruppe `dialout`, Autostart |
+| `rp4/systemd/` | Vorlagen der systemd-Dienste `minifarmbot-hardware` und `minifarmbot-web` (setzt `install.sh` ein) |
 
-## Bauen (auf dem Raspberry Pi, Ubuntu 22.04, ROS 2 Humble)
+## Installation (auf dem Raspberry Pi, Ubuntu Server 22.04 LTS, 64 bit)
 
 ```bash
-cd ~/ros2_ws_mini_farmbot_on_railways
-sudo apt install python3-rosdep python3-colcon-common-extensions
-sudo rosdep init 2>/dev/null; rosdep update
-rosdep install --from-paths src --ignore-src -y
-colcon build
-sudo usermod -aG dialout $USER   # Zugriff auf /dev/ttyACM0, danach neu anmelden
+git clone -b ros2_h_für_RP4 https://github.com/rafaelrohrer/ros2_ws_mini_farmbot_on_railways.git
+cd ros2_ws_mini_farmbot_on_railways
+./rp4/install.sh
+sudo reboot
 ```
 
-## Starten
+`install.sh` installiert ROS 2 Humble ohne grafische Werkzeuge und die benötigten Pakete, baut mit
+`colcon build --packages-up-to …` nur die Pakete dieses Branches (mit `-j1`, damit der Speicher reicht),
+fügt den Benutzer der Gruppe `dialout` hinzu und richtet zwei systemd-Dienste ein. Optionen:
+`--skip-apt` (nur neu bauen und Dienste einrichten), `--skip-build`, `--no-autostart`.
+
+Nach dem Neustart verbindet sich der Pi mit dem WLAN, startet die Dienste, führt die Referenzfahrt aus
+und stellt die Web-Bedienung unter `http://<hostname>.local:8000` bereit.
+**Achtung:** Beim Start der Dienste beginnt die Referenzfahrt. Arbeitsraum freihalten.
+
+```bash
+systemctl status minifarmbot-hardware.service       # Zustand
+journalctl -u minifarmbot-hardware.service -f       # Log
+sudo systemctl stop minifarmbot-web.service minifarmbot-hardware.service
+sudo shutdown now                                   # vor dem Trennen der Stromversorgung
+```
+
+Nach einer Code-Änderung: `git pull`, `./rp4/install.sh --skip-apt`, dann
+`sudo systemctl restart minifarmbot-hardware.service minifarmbot-web.service`.
+
+## Manuell starten (ohne Autostart-Dienste)
 
 ```bash
 # Terminal 1: Roboter (der UNO kalibriert beim Start: Z unten -> oben, Y rechts -> links)
