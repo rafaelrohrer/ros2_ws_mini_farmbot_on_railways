@@ -6,7 +6,7 @@ import pytest
 
 from mini_farmbot_tasks.motion_profile import build_trajectory, make_scurve
 
-STEPS_PER_METER = [12126.1, 20371.8, 200000.0]
+STEPS_PER_METER = [12126.1, 20371.8, 50000.0]
 
 
 def test_long_move_reaches_constant_step_rate():
@@ -57,7 +57,7 @@ def test_longer_duration_slows_down_shorter_is_ignored():
 
 
 def test_trajectory_axes_are_synchronized_and_leading_axis_runs_at_step_rate():
-    start, target = [0.0, 0.0, 0.0], [0.10, 0.05, 0.02]
+    start, target = [0.0, 0.0, 0.0], [0.10, 0.05, 0.03]
     traj = build_trajectory(start, target, STEPS_PER_METER, step_rate=1000.0, ramp_time=0.3,
                             sample_period=0.05)
     assert traj.leading_axis == 2                               # Z hat die meisten Schritte
