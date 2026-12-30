@@ -32,7 +32,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'device',
             default_value='/dev/ttyACM0',
-            description='Serieller Port des Arduino Mega (z.B. /dev/ttyACM0 oder /dev/ttyUSB0)',
+            description='Serieller Port des Arduino UNO (z.B. /dev/ttyACM0 oder /dev/ttyUSB0)',
         ),
         Node(
             package='robot_state_publisher',

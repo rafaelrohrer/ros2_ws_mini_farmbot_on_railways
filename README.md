@@ -1,6 +1,6 @@
 # Mini Farmbot – ROS 2 Humble für den Raspberry Pi 4
 
-Dieser Branch (`ros2_h_für_RP4`) enthält nur die Software, die für den Betrieb des Mini Farmbot
+Dieser Branch (`ros2_humble_rp4`) enthält nur die Software, die für den Betrieb des Mini Farmbot
 auf dem Raspberry Pi 4 nötig ist. Simulation (Gazebo Fortress, RViz) und Testwerkzeuge liegen im
 Branch `verbesserungen`.
 
@@ -16,10 +16,27 @@ Branch `verbesserungen`.
 | `rp4/install.sh` | Installation in einem Schritt: ROS 2 Humble (ros-base), Abhängigkeiten, Build, Gruppe `dialout`, Autostart |
 | `rp4/systemd/` | Vorlagen der systemd-Dienste `minifarmbot-hardware` und `minifarmbot-web` (setzt `install.sh` ein) |
 
+## Vorbereitung (am Entwicklungsrechner)
+
+1. Firmware auf den UNO laden: Ordner `firmware/arduino_mega` in PlatformIO öffnen, `pio run -t upload`.
+2. Mikroschritte der DM542 (DIP-Schalter SW5–SW8, bei ausgeschalteter Stromversorgung):
+
+| Treiber | Schritte/Umdrehung | SW5 | SW6 | SW7 | SW8 |
+|---|---|---|---|---|---|
+| X1, X2, Y | 1600 | OFF | OFF | ON | ON |
+| Z | 400 | OFF | ON | ON | ON |
+
+Die Werte müssen zu `*_steps_per_meter` in `ros2_control.xacro` und `steps_per_meter` in
+`task_server.yaml` passen.
+
 ## Installation (auf dem Raspberry Pi, Ubuntu Server 22.04 LTS, 64 bit)
 
+Verbinden mit `ssh <benutzer>@<hostname>.lan` oder `ssh <benutzer>@<IP-Adresse>`
+(`<hostname>.local` funktioniert erst, nachdem `install.sh` avahi installiert hat).
+
 ```bash
-git clone -b ros2_h_für_RP4 https://github.com/rafaelrohrer/ros2_ws_mini_farmbot_on_railways.git
+git clone -b ros2_humble_rp4 --single-branch --depth 1 \
+  https://github.com/rafaelrohrer/ros2_ws_mini_farmbot_on_railways.git
 cd ros2_ws_mini_farmbot_on_railways
 ./rp4/install.sh
 sudo reboot
@@ -31,7 +48,7 @@ fügt den Benutzer der Gruppe `dialout` hinzu und richtet zwei systemd-Dienste e
 `--skip-apt` (nur neu bauen und Dienste einrichten), `--skip-build`, `--no-autostart`.
 
 Nach dem Neustart verbindet sich der Pi mit dem WLAN, startet die Dienste, führt die Referenzfahrt aus
-und stellt die Web-Bedienung unter `http://<hostname>.local:8000` bereit.
+und stellt die Web-Bedienung unter `http://<hostname>.local:8000` bzw. `http://<IP-Adresse>:8000` bereit.
 **Achtung:** Beim Start der Dienste beginnt die Referenzfahrt. Arbeitsraum freihalten.
 
 ```bash
