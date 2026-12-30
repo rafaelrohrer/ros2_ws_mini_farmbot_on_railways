@@ -1,11 +1,14 @@
-> Für den Betrieb auf dem Raspberry Pi ist der Branch `ros2_h_für_RP4` vorgesehen (ohne Simulation):
-> `git clone -b ros2_h_für_RP4 https://github.com/rafaelrohrer/ros2_ws_mini_farmbot_on_railways.git`
+> Für den Betrieb auf dem Raspberry Pi ist der Branch `ros2_humble_rp4` vorgesehen (ohne Simulation):
+> `git clone -b ros2_humble_rp4 --single-branch --depth 1 https://github.com/rafaelrohrer/ros2_ws_mini_farmbot_on_railways.git`
 > `install.sh` funktioniert auch in diesem Branch; Gazebo und RViz werden dabei nicht installiert.
 
 # Mini Farmbot auf dem Raspberry Pi 4
 
 Voraussetzung: Ubuntu Server 22.04 LTS (64 bit), mit dem Raspberry Pi Imager geschrieben
 (Hostname, Benutzer, WLAN und SSH dort einstellen). Firmware ist bereits auf den UNO geladen.
+
+Mikroschritte der DM542 (DIP-Schalter SW5–SW8, bei ausgeschalteter Stromversorgung):
+X1, X2 und Y auf 1600 Schritte/Umdrehung (OFF OFF ON ON), Z auf 400 (OFF ON ON ON).
 
 ## Installation
 
