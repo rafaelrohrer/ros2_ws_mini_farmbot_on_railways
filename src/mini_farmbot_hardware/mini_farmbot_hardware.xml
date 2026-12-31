@@ -4,6 +4,6 @@
     name="mini_farmbot_hardware/MiniFarmbotSystem"
     type="mini_farmbot_hardware::MiniFarmbotSystem"
     base_class_type="hardware_interface::SystemInterface">
-    <description>Initial Mini Farmbot hardware interface. Serial transport is added next.</description>
+    <description>ros2_control hardware interface of the Mini Farmbot: serial connection to the Arduino UNO firmware (MOVE/STATE protocol, steps to meters).</description>
   </class>
 </library>

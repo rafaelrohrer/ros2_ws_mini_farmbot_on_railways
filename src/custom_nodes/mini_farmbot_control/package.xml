@@ -3,19 +3,16 @@
 <package format="3">
   <name>mini_farmbot_control</name>
   <version>0.0.0</version>
-  <description>Test client for sending trajectories to the mini farmbot controller.</description>
+  <description>Fake joint trajectory controller for RViz-only visualization of the mini farmbot.</description>
   <maintainer email="rohreraf@students.zhaw.ch">rafaelrohrer</maintainer>
   <license>TODO: License declaration</license>
 
-  <buildtool_depend>ament_python</buildtool_depend>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>control_msgs</exec_depend>
   <exec_depend>trajectory_msgs</exec_depend>
-  <exec_depend>launch</exec_depend>
-  <exec_depend>launch_ros</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
