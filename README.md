@@ -11,14 +11,14 @@ Branch `verbesserungen`.
 | `src/mini_farmbot_interfaces` | Eigene Schnittstellen: `MoveTo.action`, `FarmbotState.msg`, `Calibration.msg` |
 | `src/mini_farmbot_tasks` | Task-Server: `/mini_farmbot/enable`, `stop`, `move_to`, `state`; S-Kurve; Grenzen aus der Kalibrierung |
 | `src/mini_farmbot_web` | Web-Bedienung: rosbridge (gefiltert), Task-Server, HTTP-Server |
-| `firmware/arduino_mega` | Firmware für den Arduino UNO (PlatformIO, `env:uno`); wird einmal auf den UNO geflasht |
+| `firmware/arduino_uno` | Firmware für den Arduino UNO (Arduino-IDE-Sketch `arduino_uno.ino`, Bibliothek AccelStepper ab 1.64); wird vom Laptop auf den UNO geladen |
 | `rp4/ros_env.sh` | Umgebung: lädt ROS 2 und den Workspace, setzt `ROS_LOCALHOST_ONLY=1` |
 | `rp4/install.sh` | Installation in einem Schritt: ROS 2 Humble (ros-base), Abhängigkeiten, Build, Gruppe `dialout`, Autostart |
 | `rp4/systemd/` | Vorlagen der systemd-Dienste `minifarmbot-hardware` und `minifarmbot-web` (setzt `install.sh` ein) |
 
 ## Vorbereitung (am Entwicklungsrechner)
 
-1. Firmware auf den UNO laden: Ordner `firmware/arduino_mega` in PlatformIO öffnen, `pio run -t upload`.
+1. Firmware auf den UNO laden: `firmware/arduino_uno/arduino_uno.ino` in der Arduino IDE öffnen, Bibliothek AccelStepper (ab 1.64) installieren, Board «Arduino Uno» und Port wählen, Upload.
 2. Mikroschritte der DM542 (DIP-Schalter SW5–SW8, bei ausgeschalteter Stromversorgung):
 
 | Treiber | Schritte/Umdrehung | SW5 | SW6 | SW7 | SW8 |
@@ -74,4 +74,4 @@ ros2 launch mini_farmbot_web web_interface.launch.py
 ```
 
 Die Firmware wird nicht auf dem Raspberry Pi gebaut, sondern vom Entwicklungsrechner aus geflasht
-(`pio run -t upload` im Ordner `firmware/arduino_mega`).
+(Arduino IDE, Sketch `firmware/arduino_uno/arduino_uno.ino`).
