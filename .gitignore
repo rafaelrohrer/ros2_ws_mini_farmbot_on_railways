@@ -6,9 +6,6 @@ build_*/
 install_*/
 log_*/
 
-# PlatformIO – Build-Ordner und heruntergeladene Bibliotheken
-.pio/
-
 # Python
 __pycache__/
 *.pyc
