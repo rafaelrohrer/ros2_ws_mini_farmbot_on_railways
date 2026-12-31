@@ -7,7 +7,6 @@
   <maintainer email="rohreraf@students.zhaw.ch">rafaelrohrer</maintainer>
   <license>TODO: License declaration</license>
 
-  <buildtool_depend>ament_python</buildtool_depend>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>action_msgs</exec_depend>
