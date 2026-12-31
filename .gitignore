@@ -15,3 +15,6 @@ __pycache__/
 
 # Word-Sperrdateien (entstehen, solange ein Dokument geöffnet ist)
 ~$*
+
+# Editor-Einstellungen (enthalten lokale Pfade)
+.vscode/
